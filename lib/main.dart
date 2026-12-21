@@ -2,6 +2,7 @@
 // Run: flutter run -d chrome --web-port 7360
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import 'app_theme.dart';
@@ -115,6 +116,36 @@ class _CustomerShellState extends State<CustomerShell> {
                   isLabelVisible: store.cartCount > 0,
                   label: Text('${store.cartCount}'),
                   child: const Icon(Icons.shopping_cart_outlined),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => goTo(4),
+                  child: Tooltip(
+                    message: store.user?.displayName ?? 'Profile',
+                    child: CircleAvatar(
+                      radius: 17,
+                      backgroundColor: kGold,
+                      backgroundImage: store.user?.photoURL != null &&
+                              store.user!.photoURL!.isNotEmpty
+                          ? NetworkImage(store.user!.photoURL!)
+                          : null,
+                      child: store.user?.photoURL == null ||
+                              store.user!.photoURL!.isEmpty
+                          ? Text(
+                              (store.user?.displayName?.trim().isNotEmpty ==
+                                      true
+                                  ? store.user!.displayName!.trim()[0]
+                                  : 'G')
+                                  .toUpperCase(),
+                              style: const TextStyle(
+                                  color: kGreen,
+                                  fontWeight: FontWeight.w900))
+                          : null,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -1533,33 +1564,134 @@ class _CustomerShellState extends State<CustomerShell> {
     );
   }
 
+
+  Widget _accountDetailRow(IconData icon, String label, String value,
+      {VoidCallback? onCopy}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(icon, size: 19, color: kGold),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 112,
+            child: Text(label,
+                style: const TextStyle(
+                    color: kMuted, fontWeight: FontWeight.w700)),
+          ),
+          Expanded(
+            child: Text(value.isEmpty ? '-' : value,
+                style: const TextStyle(fontWeight: FontWeight.w800)),
+          ),
+          if (onCopy != null)
+            IconButton(
+              tooltip: 'Copy UID',
+              visualDensity: VisualDensity.compact,
+              onPressed: onCopy,
+              icon: const Icon(Icons.copy, size: 18),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _accountCard() {
+    final user = store.user;
+    final name = user?.displayName?.trim().isNotEmpty == true
+        ? user!.displayName!.trim()
+        : user == null
+            ? 'Guest customer'
+            : 'Kisaan customer';
+    final email = user?.email ?? '';
+    final photo = user?.photoURL;
+    final uid = user?.uid ?? '';
+    final maskedUid = uid.length > 10
+        ? '${uid.substring(0, 6)}...${uid.substring(uid.length - 4)}'
+        : uid;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text('Account details',
+                style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                    color: kGreen)),
+            const SizedBox(height: 12),
+            Row(
+              children: <Widget>[
+                CircleAvatar(
+                  radius: 30,
+                  backgroundColor: kGreen,
+                  backgroundImage:
+                      photo != null && photo.isNotEmpty ? NetworkImage(photo) : null,
+                  child: photo == null || photo.isEmpty
+                      ? Text(name[0].toUpperCase(),
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w900))
+                      : null,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(name,
+                          style: const TextStyle(
+                              fontSize: 18, fontWeight: FontWeight.w900)),
+                      Text(
+                        email.isEmpty
+                            ? store.guestMode
+                                ? 'Guest mode - pay at counter'
+                                : 'Sign in to link orders to your account'
+                            : email,
+                        style: const TextStyle(color: kMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                const Chip(
+                  avatar: Icon(Icons.person, size: 17),
+                  label: Text('Customer'),
+                ),
+              ],
+            ),
+            const Divider(height: 24),
+            _accountDetailRow(Icons.person_outline, 'Name', name),
+            _accountDetailRow(Icons.email_outlined, 'Email', email),
+            _accountDetailRow(Icons.badge_outlined, 'Role', 'customer'),
+            _accountDetailRow(
+                Icons.login_outlined, 'Provider', store.accountProvider),
+            _accountDetailRow(Icons.storefront_outlined, 'Pickup branch',
+                store.branch.name),
+            _accountDetailRow(Icons.card_membership_outlined, 'Member ID',
+                store.loyaltyAccount?.memberId ?? ''),
+            if (uid.isNotEmpty)
+              _accountDetailRow(Icons.fingerprint, 'UID', maskedUid,
+                  onCopy: () async {
+                await Clipboard.setData(ClipboardData(text: uid));
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('UID copied.')),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _profilePage() {
     final user = store.user;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
-        Card(
-          child: ListTile(
-            leading: const CircleAvatar(
-              backgroundColor: kGreen,
-              child: Icon(Icons.person, color: Colors.white),
-            ),
-            title: Text(
-              user?.displayName ?? 'Guest customer',
-              style: const TextStyle(fontWeight: FontWeight.w900),
-            ),
-            subtitle: Text(
-              user?.email ??
-                  (store.guestMode
-                      ? 'Guest mode - pay at counter. Sign in for '
-                          'loyalty points and saved cards.'
-                      : kFirebaseConfigured
-                          ? 'Sign in to link orders to your account.'
-                          : 'Sample mode - sign-in setup pending '
-                              'Firebase. Guest mode works now.'),
-            ),
-          ),
-        ),
+        _accountCard(),
         const SizedBox(height: 12),
         if (user == null)
           FilledButton.icon(

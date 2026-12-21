@@ -171,6 +171,28 @@ class CustomerStore extends ChangeNotifier {
     }
   }
 
+  String get accountProvider {
+    final providers = user?.providerData
+            .map((info) => info.providerId)
+            .toList() ??
+        <String>[];
+    if (providers.contains('google.com')) return 'Google';
+    if (providers.contains('facebook.com')) return 'Facebook';
+    if (providers.contains('password')) return 'Email';
+    switch (authProviderLabel) {
+      case 'google':
+        return 'Google';
+      case 'facebook':
+        return 'Facebook';
+      case 'email':
+        return 'Email';
+      case 'sample':
+        return 'Sample';
+      default:
+        return 'Guest';
+    }
+  }
+
   Product? productById(String id) {
     for (final product in products) {
       if (product.id == id) return product;
