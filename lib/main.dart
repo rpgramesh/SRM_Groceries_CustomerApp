@@ -1193,7 +1193,7 @@ class _CustomerShellState extends State<CustomerShell> {
                     store.reorder(order);
                     goTo(2);
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
+                      SnackBar(
                         content: Text(
                           'Available items added to ${store.branch.name} cart.',
                         ),
