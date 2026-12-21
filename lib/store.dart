@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'firebase_options.dart';
 import 'models.dart';
+import 'payment_config.dart';
 import 'sample_data.dart';
 
 class CustomerStore extends ChangeNotifier {
@@ -143,6 +144,19 @@ class CustomerStore extends ChangeNotifier {
   bool usingSampleData = true;
   String? lastError;
 
+  /// Guest/sample browsing chosen on the sign-in page. Guests can
+  /// order pay-at-counter; loyalty and saved cards need sign-in.
+  bool guestMode = false;
+
+  /// google | facebook | email | guest | sample
+  String authProviderLabel = 'guest';
+
+  void continueAsGuest() {
+    guestMode = true;
+    authProviderLabel = kFirebaseConfigured ? 'guest' : 'sample';
+    notifyListeners();
+  }
+
   final List<StreamSubscription<dynamic>> _subs =
       <StreamSubscription<dynamic>>[];
 
@@ -236,6 +250,10 @@ class CustomerStore extends ChangeNotifier {
     required String name,
     required String phone,
     required String pickupTime,
+    String paymentProvider = 'counter',
+    String paymentStatus = 'pending',
+    String? paymentReference,
+    String? stripePaymentIntentId,
   }) async {
     final items = cartItems;
     final subtotal = cartTotal;
@@ -258,7 +276,15 @@ class CustomerStore extends ChangeNotifier {
       branchId: branch.id,
       branchName: branch.name,
       branchAddress: branch.address,
-      paymentMethod: 'Pay at counter',
+      paymentMethod: paymentProvider == 'stripe'
+          ? 'Stripe card (test mode)'
+          : 'Pay at counter',
+      paymentProvider: paymentProvider,
+      paymentStatus: paymentStatus,
+      paymentReference: paymentReference,
+      stripePaymentIntentId: stripePaymentIntentId,
+      amountPaid: paymentStatus == 'paid' ? payable : 0,
+      paymentUpdatedAt: DateTime.now(),
       isSample: usingSampleData,
       subtotal: subtotal,
       memberId: account?.memberId,
@@ -326,9 +352,77 @@ class CustomerStore extends ChangeNotifier {
     return order;
   }
 
+  String _authSetupMessage(Object error, String provider) {
+    final text = error.toString();
+    if (text.contains('operation-not-allowed')) {
+      return '$provider sign-in setup is pending: enable $provider in '
+          'Firebase Console > Authentication > Sign-in method, then '
+          'try again.';
+    }
+    if (text.contains('unauthorized-domain')) {
+      return '$provider sign-in setup is pending: add this domain to '
+          'Firebase Authentication > Settings > Authorized domains.';
+    }
+    if (text.contains('account-exists-with-different-credential')) {
+      return 'This email already uses another sign-in method. '
+          'Sign in with that method first.';
+    }
+    if (text.contains('popup-closed') || text.contains('cancelled')) {
+      return 'Sign-in cancelled.';
+    }
+    if (text.contains('wrong-password') ||
+        text.contains('invalid-credential') ||
+        text.contains('user-not-found')) {
+      return 'Email or password is not correct. Check and try again, '
+          'or create an account.';
+    }
+    if (text.contains('email-already-in-use')) {
+      return 'This email already has an account. Sign in instead.';
+    }
+    if (text.contains('weak-password')) {
+      return 'Password is too weak. Use at least 6 characters.';
+    }
+    return '$provider sign-in failed: $error';
+  }
+
+  /// Create/update customers/{uid} profile. Role is always customer;
+  /// this app never grants staff/admin access.
+  Future<void> _saveCustomerProfile(String provider) async {
+    final currentUser = user;
+    if (!kFirebaseConfigured || currentUser == null) return;
+    authProviderLabel = provider;
+    guestMode = false;
+    try {
+      await FirebaseFirestore.instance
+          .collection('customers')
+          .doc(currentUser.uid)
+          .set(<String, dynamic>{
+        'name': currentUser.displayName ?? '',
+        'email': currentUser.email ?? '',
+        'phone': currentUser.phoneNumber ?? '',
+        'photoUrl': currentUser.photoURL ?? '',
+        'role': 'customer',
+        'provider': provider,
+        'homeBranchId': selectedBranchId,
+        'updatedAt': DateTime.now().toIso8601String(),
+      }, SetOptions(merge: true));
+    } catch (_) {
+      // Profile save is best-effort; sign-in itself already worked.
+    }
+  }
+
+  Future<String?> _afterSignIn(String provider) async {
+    await _saveCustomerProfile(provider);
+    await _loadFirebaseLoyalty();
+    notifyListeners();
+    return null;
+  }
+
   Future<String?> signInWithGoogle() async {
     if (!kFirebaseConfigured) {
-      return 'Sample mode: add Kisaan Foods Firebase config to enable sign-in.';
+      return 'Google sign-in setup is pending: add the Kisaan Foods '
+          'Firebase config and enable Google in Firebase '
+          'Authentication. Sample/guest mode works now.';
     }
     try {
       final googleUser = await GoogleSignIn().signIn();
@@ -339,21 +433,103 @@ class CustomerStore extends ChangeNotifier {
         idToken: googleAuth.idToken,
       );
       await FirebaseAuth.instance.signInWithCredential(credential);
-      await _loadFirebaseLoyalty();
-      notifyListeners();
-      return null;
+      return _afterSignIn('google');
     } catch (error) {
-      return 'Google sign-in failed: $error';
+      return _authSetupMessage(error, 'Google');
     }
   }
 
-  Future<void> signOut() async {
-    if (!kFirebaseConfigured) return;
+  Future<String?> signInWithFacebook() async {
+    if (!kFirebaseConfigured) {
+      return 'Facebook sign-in setup is pending: create the Meta app, '
+          'enable Facebook in Firebase Authentication with the Meta '
+          'App ID/secret (secret only in Firebase, never in chat), '
+          'and add the Firebase config. Guest mode works now.';
+    }
     try {
-      await GoogleSignIn().signOut();
-      await FirebaseAuth.instance.signOut();
-    } catch (_) {
-      // Ignore sign-out errors in the prototype phase.
+      final provider = FacebookAuthProvider()
+        ..addScope('email')
+        ..addScope('public_profile');
+      if (kIsWeb) {
+        await FirebaseAuth.instance.signInWithPopup(provider);
+      } else {
+        await FirebaseAuth.instance.signInWithProvider(provider);
+      }
+      return _afterSignIn('facebook');
+    } catch (error) {
+      return _authSetupMessage(error, 'Facebook');
+    }
+  }
+
+  Future<String?> signInWithEmail(String email, String password) async {
+    if (!kFirebaseConfigured) {
+      return 'Email sign-in setup is pending: add the Kisaan Foods '
+          'Firebase config and enable Email/Password in Firebase '
+          'Authentication. Guest mode works now.';
+    }
+    try {
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      );
+      return _afterSignIn('email');
+    } catch (error) {
+      return _authSetupMessage(error, 'Email');
+    }
+  }
+
+  Future<String?> createAccountWithEmail(
+      String email, String password, String name) async {
+    if (!kFirebaseConfigured) {
+      return 'Email account setup is pending: add the Kisaan Foods '
+          'Firebase config and enable Email/Password in Firebase '
+          'Authentication. Guest mode works now.';
+    }
+    try {
+      final result =
+          await FirebaseAuth.instance.createUserWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      );
+      if (name.trim().isNotEmpty) {
+        await result.user?.updateDisplayName(name.trim());
+      }
+      return _afterSignIn('email');
+    } catch (error) {
+      return _authSetupMessage(error, 'Email');
+    }
+  }
+
+  /// Stripe TEST MODE simulation until the payment server is
+  /// deployed (see payment_config.dart). Returns null when the
+  /// test payment is approved, or an error message when declined.
+  /// No real card is charged and no card number is stored.
+  String? simulateStripeTestPayment(String cardNumber) {
+    final digits = cardNumber.replaceAll(RegExp(r'[^0-9]'), '');
+    if (stripeConfigured) {
+      return 'Stripe server is configured in code but the secure '
+          'payment sheet is not wired yet. Use pay at counter.';
+    }
+    if (digits == '4242424242424242') return null;
+    if (digits == '4000000000000002') {
+      return 'Test card declined by Stripe (4000...0002). '
+          'Payment failed - try 4242 4242 4242 4242 or pay at counter.';
+    }
+    return 'Test mode only: use Stripe test card '
+        '4242 4242 4242 4242, any future expiry and any CVC. '
+        'Do not enter a real card.';
+  }
+
+  Future<void> signOut() async {
+    guestMode = false;
+    authProviderLabel = 'guest';
+    if (kFirebaseConfigured) {
+      try {
+        await GoogleSignIn().signOut();
+        await FirebaseAuth.instance.signOut();
+      } catch (_) {
+        // Ignore sign-out errors in the prototype phase.
+      }
     }
     selectedRedeemPoints = 0;
     notifyListeners();

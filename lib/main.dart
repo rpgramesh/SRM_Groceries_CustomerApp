@@ -7,6 +7,8 @@ import 'package:intl/intl.dart';
 import 'app_theme.dart';
 import 'firebase_options.dart';
 import 'models.dart';
+import 'payment_config.dart';
+import 'sign_in_page.dart';
 import 'store.dart';
 
 Future<void> main() async {
@@ -776,11 +778,12 @@ class _CustomerShellState extends State<CustomerShell> {
                       _totalRow('Pickup', 0, freeLabel: 'FREE'),
                       const Divider(),
                       _totalRow(
-                          'Total to pay at counter', store.payableTotal,
+                          'Total payable', store.payableTotal,
                           bold: true),
                       const SizedBox(height: 6),
                       Text(
-                        'Pay at counter. You will earn about '
+                        'Pay at counter or Stripe test card at '
+                        'checkout. You will earn about '
                         '${store.pointsToEarn} points when this pickup '
                         'is completed.',
                         style:
@@ -969,6 +972,13 @@ class _CustomerShellState extends State<CustomerShell> {
     final slots = _pickupSlots();
     var selectedSlot = slots.isEmpty ? 'Today 6:30 pm' : slots.first;
     final formKey = GlobalKey<FormState>();
+    var paymentProvider = 'counter';
+    final cardController =
+        TextEditingController(text: '4242 4242 4242 4242');
+    final expiryController = TextEditingController(text: '12/34');
+    final cvcController = TextEditingController(text: '123');
+    var saveCard = false;
+    String? paymentError;
 
     final confirmed = await showModalBottomSheet<bool>(
       context: context,
@@ -976,7 +986,8 @@ class _CustomerShellState extends State<CustomerShell> {
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
-            return Padding(
+            return SingleChildScrollView(
+              child: Padding(
               padding: EdgeInsets.only(
                 left: 20,
                 right: 20,
@@ -1000,8 +1011,8 @@ class _CustomerShellState extends State<CustomerShell> {
                     const SizedBox(height: 4),
                     Text(
                       'Pickup from ${store.branch.name}: '
-                      '${store.branch.address}. Pay at counter. '
-                      'No payment is taken in this app yet.',
+                      '${store.branch.address}. Choose pay at counter '
+                      'or Stripe card test mode.',
                       style: const TextStyle(color: kMuted),
                     ),
                     const SizedBox(height: 14),
@@ -1047,13 +1058,99 @@ class _CustomerShellState extends State<CustomerShell> {
                       ],
                     ),
                     const SizedBox(height: 18),
+                    const Text(
+                      'Payment method',
+                      style: TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                    const SizedBox(height: 8),
+                    RadioListTile<String>(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      value: 'counter',
+                      groupValue: paymentProvider,
+                      onChanged: (value) => setSheetState(
+                          () => paymentProvider = value ?? 'counter'),
+                      title: const Text('Pay at counter'),
+                      subtitle: const Text(
+                          'Cash, EFTPOS, Zeller or Square at pickup. '
+                          'Payment status: pending.'),
+                    ),
+                    RadioListTile<String>(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      value: 'stripe',
+                      groupValue: paymentProvider,
+                      onChanged: (value) => setSheetState(
+                          () => paymentProvider = value ?? 'counter'),
+                      title: const Text('Stripe card - test mode'),
+                      subtitle: Text(stripeStatusLabel),
+                    ),
+                    if (paymentProvider == 'stripe') ...<Widget>[
+                      TextField(
+                        controller: cardController,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Test card number',
+                          helperText:
+                              '4242... approves, 4000...0002 declines. '
+                              'Never enter a real card in test mode.',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: TextField(
+                              controller: expiryController,
+                              decoration: const InputDecoration(
+                                  labelText: 'Expiry MM/YY'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: cvcController,
+                              keyboardType: TextInputType.number,
+                              decoration:
+                                  const InputDecoration(labelText: 'CVC'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: saveCard,
+                        onChanged: (value) =>
+                            setSheetState(() => saveCard = value ?? false),
+                        title: const Text(
+                            'Save card for future orders (Stripe)'),
+                        subtitle: const Text(
+                            'Saved securely by Stripe via the payment '
+                            'server after setup. Card numbers are never '
+                            'stored in this app.'),
+                      ),
+                      if (paymentError != null)
+                        Text(
+                          paymentError!,
+                          style: const TextStyle(
+                            color: Color(0xFFB3261E),
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                    ],
+                    const SizedBox(height: 8),
                     _totalRow('Items', store.cartTotal),
                     if (store.effectiveRedeemPoints > 0)
                       _totalRow(
                         'Loyalty (${store.effectiveRedeemPoints} points)',
                         -store.loyaltyDiscount,
                       ),
-                    _totalRow('Pay at counter', store.payableTotal,
+                    _totalRow(
+                        paymentProvider == 'stripe'
+                            ? 'Pay now (Stripe test)'
+                            : 'Pay at counter',
+                        store.payableTotal,
                         bold: true),
                     Text(
                       'Earn about ${store.pointsToEarn} points when '
@@ -1065,17 +1162,31 @@ class _CustomerShellState extends State<CustomerShell> {
                       width: double.infinity,
                       child: FilledButton(
                         onPressed: () {
-                          if (formKey.currentState?.validate() ?? false) {
-                            Navigator.of(sheetContext).pop(true);
+                          if (!(formKey.currentState?.validate() ?? false)) {
+                            return;
                           }
+                          if (paymentProvider == 'stripe') {
+                            final error = store.simulateStripeTestPayment(
+                                cardController.text);
+                            if (error != null) {
+                              setSheetState(() => paymentError = error);
+                              return;
+                            }
+                          }
+                          Navigator.of(sheetContext).pop(true);
                         },
                         child: Text(
-                          'Place pickup order - ${money(store.payableTotal)}',
+                          paymentProvider == 'stripe'
+                              ? 'Pay ${money(store.payableTotal)} (test) '
+                                  'and place order'
+                              : 'Place pickup order - '
+                                  '${money(store.payableTotal)}',
                         ),
                       ),
                     ),
                   ],
                 ),
+              ),
               ),
             );
           },
@@ -1084,10 +1195,19 @@ class _CustomerShellState extends State<CustomerShell> {
     );
 
     if (confirmed != true || !mounted) return;
+    final isStripe = paymentProvider == 'stripe';
     final order = await store.placePickupOrder(
       name: nameController.text.trim(),
       phone: phoneController.text.trim(),
       pickupTime: selectedSlot,
+      paymentProvider: paymentProvider,
+      paymentStatus: isStripe ? 'paid' : 'pending',
+      paymentReference: isStripe
+          ? 'stripe-test-${DateTime.now().millisecondsSinceEpoch}'
+          : null,
+      stripePaymentIntentId: isStripe
+          ? 'pi_test_simulated_${DateTime.now().millisecondsSinceEpoch}'
+          : null,
     );
     if (!mounted) return;
     await showDialog<void>(
@@ -1101,7 +1221,9 @@ class _CustomerShellState extends State<CustomerShell> {
             'Branch: ${order.branchName}\n'
             '${order.branchAddress}\n'
             'Pickup: ${order.pickupTime}\n'
-            'Total at counter: ${money(order.total)}\n'
+            'Payment: ${order.paymentMethod} - '
+            '${order.paymentStatusLabel}\n'
+            'Total: ${money(order.total)}\n'
             '${order.loyaltyPointsRedeemed > 0 ? 'Points redeemed: ${order.loyaltyPointsRedeemed} (-${money(order.loyaltyDiscount)})\n' : ''}'
             '${order.loyaltyPointsEarned > 0 ? 'Points to earn on pickup: about ${order.loyaltyPointsEarned}\n' : ''}'
             '\n'
@@ -1166,6 +1288,16 @@ class _CustomerShellState extends State<CustomerShell> {
                 Text(
                   order.branchAddress,
                   style: const TextStyle(color: kMuted, fontSize: 12.5),
+                ),
+                Text(
+                  'Payment: ${order.paymentMethod} - '
+                  '${order.paymentStatusLabel}'
+                  '${order.refundAmount > 0 ? ' - refund ${money(order.refundAmount)}' : ''}',
+                  style: const TextStyle(
+                    color: kGreen,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12.5,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 for (final item in order.items)
@@ -1418,9 +1550,13 @@ class _CustomerShellState extends State<CustomerShell> {
             ),
             subtitle: Text(
               user?.email ??
-                  (kFirebaseConfigured
-                      ? 'Sign in to link orders to your account.'
-                      : 'Sample mode - sign-in switches on with Firebase.'),
+                  (store.guestMode
+                      ? 'Guest mode - pay at counter. Sign in for '
+                          'loyalty points and saved cards.'
+                      : kFirebaseConfigured
+                          ? 'Sign in to link orders to your account.'
+                          : 'Sample mode - sign-in setup pending '
+                              'Firebase. Guest mode works now.'),
             ),
           ),
         ),
@@ -1428,16 +1564,15 @@ class _CustomerShellState extends State<CustomerShell> {
         if (user == null)
           FilledButton.icon(
             onPressed: () async {
-              final message = await store.signInWithGoogle();
-              if (!mounted) return;
-              if (message != null) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(message)),
-                );
-              }
+              await Navigator.of(context).push<bool>(
+                MaterialPageRoute<bool>(
+                  builder: (_) => CustomerSignInPage(store: store),
+                ),
+              );
+              if (mounted) setState(() {});
             },
             icon: const Icon(Icons.login),
-            label: const Text('Sign in with Google'),
+            label: const Text('Sign in - Google / Facebook / Email'),
           )
         else
           OutlinedButton.icon(
