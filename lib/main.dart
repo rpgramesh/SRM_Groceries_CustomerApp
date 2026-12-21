@@ -279,8 +279,9 @@ class _CustomerShellState extends State<CustomerShell> {
   Widget _productCard(Product product) {
     final qty = store.qtyInCart(product.id);
     return Card(
+      margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -466,7 +467,7 @@ class _CustomerShellState extends State<CustomerShell> {
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 340,
-        mainAxisExtent: 150,
+        mainAxisExtent: 132,
         crossAxisSpacing: 8,
         mainAxisSpacing: 8,
       ),
