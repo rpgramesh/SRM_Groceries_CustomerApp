@@ -425,14 +425,27 @@ class CustomerStore extends ChangeNotifier {
           'Authentication. Sample/guest mode works now.';
     }
     try {
-      final googleUser = await GoogleSignIn().signIn();
-      if (googleUser == null) return 'Sign-in cancelled.';
-      final googleAuth = await googleUser.authentication;
-      final credential = GoogleAuthProvider.credential(
-        accessToken: googleAuth.accessToken,
-        idToken: googleAuth.idToken,
-      );
-      await FirebaseAuth.instance.signInWithCredential(credential);
+      if (kIsWeb) {
+        // Web: Firebase popup uses the Firebase project's Google
+        // provider directly. google_sign_in on web would need a
+        // separate OAuth web Client ID in index.html, which caused
+        // 'ClientID not set'; do not use it on web.
+        final provider = GoogleAuthProvider()
+          ..addScope('email')
+          ..addScope('profile')
+          ..setCustomParameters(
+              <String, String>{'prompt': 'select_account'});
+        await FirebaseAuth.instance.signInWithPopup(provider);
+      } else {
+        final googleUser = await GoogleSignIn().signIn();
+        if (googleUser == null) return 'Sign-in cancelled.';
+        final googleAuth = await googleUser.authentication;
+        final credential = GoogleAuthProvider.credential(
+          accessToken: googleAuth.accessToken,
+          idToken: googleAuth.idToken,
+        );
+        await FirebaseAuth.instance.signInWithCredential(credential);
+      }
       return _afterSignIn('google');
     } catch (error) {
       return _authSetupMessage(error, 'Google');
@@ -525,7 +538,7 @@ class CustomerStore extends ChangeNotifier {
     authProviderLabel = 'guest';
     if (kFirebaseConfigured) {
       try {
-        await GoogleSignIn().signOut();
+        if (!kIsWeb) await GoogleSignIn().signOut();
         await FirebaseAuth.instance.signOut();
       } catch (_) {
         // Ignore sign-out errors in the prototype phase.
