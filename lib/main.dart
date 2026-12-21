@@ -205,7 +205,7 @@ class _CustomerShellState extends State<CustomerShell> {
 
   Widget _branchSelector() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -213,7 +213,7 @@ class _CustomerShellState extends State<CustomerShell> {
             'Pickup branch',
             style: TextStyle(fontWeight: FontWeight.w900, color: kGreen),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 5),
           Row(
             children: <Widget>[
               for (final branch in kBranches) ...<Widget>[
@@ -233,7 +233,7 @@ class _CustomerShellState extends State<CustomerShell> {
                   ),
                 ),
                 if (branch.id != kBranches.last.id)
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
               ],
             ],
           ),
@@ -244,7 +244,7 @@ class _CustomerShellState extends State<CustomerShell> {
 
   Widget _searchBox() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
       child: TextField(
         onChanged: (value) => setState(() => search = value),
         decoration: const InputDecoration(
@@ -258,12 +258,12 @@ class _CustomerShellState extends State<CustomerShell> {
   Widget _categoryChips() {
     final all = <String>['All', ...kCategories];
     return SizedBox(
-      height: 48,
+      height: 38,
       child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
         scrollDirection: Axis.horizontal,
         itemCount: all.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        separatorBuilder: (_, __) => const SizedBox(width: 6),
         itemBuilder: (context, index) {
           final name = all[index];
           return ChoiceChip(
@@ -280,15 +280,15 @@ class _CustomerShellState extends State<CustomerShell> {
     final qty = store.qtyInCart(product.id);
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Row(
               children: <Widget>[
                 Container(
-                  width: 52,
-                  height: 52,
+                  width: 46,
+                  height: 46,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: const Color(0xFFF3E8C8),
@@ -303,18 +303,18 @@ class _CustomerShellState extends State<CustomerShell> {
                         opacity: 0.22,
                         child: Image.asset(
                           'assets/images/kisaan_logo.png',
-                          width: 50,
+                          width: 44,
                           fit: BoxFit.contain,
                           errorBuilder: (context, error, stackTrace) =>
                               const SizedBox.shrink(),
                         ),
                       ),
                       Text(product.emoji,
-                          style: const TextStyle(fontSize: 28)),
+                          style: const TextStyle(fontSize: 24)),
                     ],
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -324,20 +324,22 @@ class _CustomerShellState extends State<CustomerShell> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
+                          fontSize: 14,
+                          height: 1.05,
                           fontWeight: FontWeight.w800,
                           color: kInk,
                         ),
                       ),
                       Text(
                         '${product.category} - ${product.unit}',
-                        style: const TextStyle(color: kMuted, fontSize: 12.5),
+                        style: const TextStyle(color: kMuted, fontSize: 11.5),
                       ),
                       if (product.isSample)
                         const Text(
                           'Extracted product - sample price',
                           style: TextStyle(
                             color: kGold,
-                            fontSize: 11.5,
+                            fontSize: 10.5,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
@@ -346,7 +348,7 @@ class _CustomerShellState extends State<CustomerShell> {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 6),
             Row(
               children: <Widget>[
                 Expanded(
@@ -356,7 +358,7 @@ class _CustomerShellState extends State<CustomerShell> {
                       Text(
                         money(product.price),
                         style: const TextStyle(
-                          fontSize: 17,
+                          fontSize: 16,
                           fontWeight: FontWeight.w900,
                           color: kGreen,
                         ),
@@ -393,6 +395,9 @@ class _CustomerShellState extends State<CustomerShell> {
                     tooltip: 'Add ${product.name}',
                     onPressed: () => store.addToCart(product),
                     style: IconButton.styleFrom(
+                      minimumSize: const Size(38, 38),
+                      maximumSize: const Size(38, 38),
+                      padding: EdgeInsets.zero,
                       backgroundColor: kGreen,
                       foregroundColor: Colors.white,
                       shape: const CircleBorder(),
@@ -447,7 +452,7 @@ class _CustomerShellState extends State<CustomerShell> {
     );
   }
 
-  Widget _productGrid(List<Product> products) {
+  Widget _productGrid(List<Product> products, {bool shrinkWrap = false}) {
     if (products.isEmpty) {
       return const EmptyState(
         icon: Icons.search_off,
@@ -456,12 +461,14 @@ class _CustomerShellState extends State<CustomerShell> {
       );
     }
     return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+      shrinkWrap: shrinkWrap,
+      physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 340,
-        mainAxisExtent: 192,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
+        mainAxisExtent: 150,
+        crossAxisSpacing: 8,
+        mainAxisSpacing: 8,
       ),
       itemCount: products.length,
       itemBuilder: (context, index) => _productCard(products[index]),
@@ -472,10 +479,13 @@ class _CustomerShellState extends State<CustomerShell> {
     final account = store.loyaltyAccount;
     if (account == null) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       child: Card(
         color: const Color(0xFFF3E8C8),
         child: ListTile(
+          dense: true,
+          visualDensity: VisualDensity.compact,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
           onTap: () => goTo(4),
           leading: const CircleAvatar(
             backgroundColor: kGreen,
@@ -509,8 +519,8 @@ class _CustomerShellState extends State<CustomerShell> {
         _branchSelector(),
         _loyaltyStrip(),
         Container(
-          margin: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-          padding: const EdgeInsets.all(18),
+          margin: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: kGreen,
             borderRadius: BorderRadius.circular(20),
@@ -520,26 +530,27 @@ class _CustomerShellState extends State<CustomerShell> {
             children: <Widget>[
               const Align(
                 alignment: Alignment.centerLeft,
-                child: KisaanLogo(onDark: true),
+                child: KisaanLogo(compact: true, onDark: true),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 8),
               const Text(
                 'Fresh groceries, ready for pickup',
                 style: TextStyle(
                   color: Colors.white,
-                  fontSize: 21,
+                  fontSize: 18,
                   fontWeight: FontWeight.w900,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 4),
               Text(
                 '${branch.name} - ${branch.address}\n'
                 '${branch.hoursLabel} - ${branch.phone}\n'
                 '$kTagline',
-                style: const TextStyle(color: Color(0xFFF3E8C8)),
+                style: const TextStyle(color: Color(0xFFF3E8C8), fontSize: 12.5),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Chip(
+                visualDensity: VisualDensity.compact,
                 avatar: Icon(
                   open ? Icons.check_circle : Icons.schedule,
                   size: 18,
@@ -554,7 +565,7 @@ class _CustomerShellState extends State<CustomerShell> {
                 backgroundColor: Colors.white,
               ),
               if (store.settings.announcement.isNotEmpty) ...<Widget>[
-                const SizedBox(height: 10),
+                const SizedBox(height: 6),
                 Text(
                   store.settings.announcement,
                   style: const TextStyle(color: Colors.white),
@@ -567,54 +578,51 @@ class _CustomerShellState extends State<CustomerShell> {
         _categoryChips(),
         if (store.visibleOffers.isNotEmpty) ...<Widget>[
           const SectionTitle(title: 'Offers'),
-          SizedBox(
-            height: 104,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              scrollDirection: Axis.horizontal,
-              itemCount: store.visibleOffers.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 12),
-              itemBuilder: (context, index) {
-                final offer = store.visibleOffers[index];
-                return SizedBox(
-                  width: 280,
-                  child: Card(
-                    color: const Color(0xFFF3E8C8),
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Row(
-                            children: <Widget>[
-                              const Icon(Icons.local_offer, color: kGreen),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  offer.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                    color: kGreen,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Column(
+              children: <Widget>[
+                for (final offer in store.visibleOffers)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Card(
+                      color: const Color(0xFFF3E8C8),
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            const Icon(Icons.local_offer,
+                                color: kGreen, size: 20),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text(
+                                    offer.title,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      color: kGreen,
+                                    ),
                                   ),
-                                ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    offer.detail,
+                                    style: const TextStyle(
+                                      color: kInk,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            offer.detail,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: kInk),
-                          ),
-                        ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                );
-              },
+              ],
             ),
           ),
         ],
@@ -625,10 +633,7 @@ class _CustomerShellState extends State<CustomerShell> {
             child: const Text('See all'),
           ),
         ),
-        SizedBox(
-          height: 560,
-          child: _productGrid(visibleProducts.take(6).toList()),
-        ),
+        _productGrid(visibleProducts.take(6).toList(), shrinkWrap: true),
       ],
     );
   }
