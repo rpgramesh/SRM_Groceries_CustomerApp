@@ -19,8 +19,10 @@ import 'sample_data.dart';
 
 class CustomerStore extends ChangeNotifier {
   CustomerStore() {
-    products = sampleProducts();
-    offers = sampleOffers();
+    if (!kFirebaseConfigured) {
+      products = sampleProducts();
+      offers = sampleOffers();
+    }
     _loadSelectedBranch();
     _loadLocalOrders();
     _loadLocalLoyalty();
@@ -86,9 +88,11 @@ class CustomerStore extends ChangeNotifier {
   /// Current member account. Sample/local mode starts with the labelled
   /// sample Silver member so redeem/history can be checked; with
   /// Firebase it is replaced by loyalty_accounts/{uid} after sign-in.
-  LoyaltyAccount? loyaltyAccount = sampleLoyaltyAccounts().first;
-  List<LoyaltyTransaction> loyaltyTransactions =
-      sampleLoyaltyTransactions()
+  LoyaltyAccount? loyaltyAccount =
+      kFirebaseConfigured ? null : sampleLoyaltyAccounts().first;
+  List<LoyaltyTransaction> loyaltyTransactions = kFirebaseConfigured
+      ? <LoyaltyTransaction>[]
+      : sampleLoyaltyTransactions()
           .where((tx) => tx.customerId == 'sample-member-1')
           .toList();
 
@@ -141,8 +145,17 @@ class CustomerStore extends ChangeNotifier {
 
   void useMaxRedeemPoints() => setRedeemPoints(maxRedeemPoints);
 
-  bool usingSampleData = true;
+  bool usingSampleData = !kFirebaseConfigured;
+  bool catalogLoading = kFirebaseConfigured;
+  bool catalogFromFirestore = false;
+  bool offersFromFirestore = false;
+  bool settingsFromFirestore = false;
+  bool ordersFromFirestore = false;
+  String? catalogError;
   String? lastError;
+
+  bool get catalogIsEmptyInFirestore =>
+      catalogFromFirestore && products.isEmpty;
 
   /// Guest/sample browsing chosen on the sign-in page. Guests can
   /// order pay-at-counter; loyalty and saved cards need sign-in.
@@ -307,7 +320,7 @@ class CustomerStore extends ChangeNotifier {
       stripePaymentIntentId: stripePaymentIntentId,
       amountPaid: paymentStatus == 'paid' ? payable : 0,
       paymentUpdatedAt: DateTime.now(),
-      isSample: usingSampleData,
+      isSample: !kFirebaseConfigured,
       subtotal: subtotal,
       memberId: account?.memberId,
       loyaltyDiscount: discount,
@@ -435,6 +448,7 @@ class CustomerStore extends ChangeNotifier {
 
   Future<String?> _afterSignIn(String provider) async {
     await _saveCustomerProfile(provider);
+    _startCustomerOrders();
     await _loadFirebaseLoyalty();
     notifyListeners();
     return null;
@@ -567,36 +581,80 @@ class CustomerStore extends ChangeNotifier {
       }
     }
     selectedRedeemPoints = 0;
+    _ordersSub?.cancel();
+    _ordersSub = null;
+    ordersFromFirestore = false;
+    loyaltyAccount = null;
+    loyaltyTransactions = <LoyaltyTransaction>[];
+    await _loadLocalOrders();
     notifyListeners();
+  }
+
+  StreamSubscription<dynamic>? _ordersSub;
+
+  void _startCustomerOrders() {
+    final currentUser = user;
+    if (!kFirebaseConfigured || currentUser == null) return;
+    _ordersSub?.cancel();
+    _ordersSub = FirebaseFirestore.instance
+        .collection('orders')
+        .where('customerId', isEqualTo: currentUser.uid)
+        .snapshots()
+        .listen((snapshot) {
+      orders = snapshot.docs
+          .map((doc) => ShopOrder.fromMap(doc.id, doc.data()))
+          .toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      ordersFromFirestore = true;
+      notifyListeners();
+    }, onError: (Object error) {
+      lastError = 'Orders load failed: $error';
+      notifyListeners();
+    });
   }
 
   void _startFirestore() {
     try {
       final db = FirebaseFirestore.instance;
       _subs.add(
-        db.collection('products').snapshots().listen((snapshot) {
-          if (snapshot.docs.isNotEmpty) {
-            products = snapshot.docs
-                .map((doc) => Product.fromMap(doc.id, doc.data()))
-                .toList();
-            usingSampleData = products.any((product) => product.isSample);
-            notifyListeners();
+        FirebaseAuth.instance.authStateChanges().listen((authUser) {
+          if (authUser != null) {
+            _startCustomerOrders();
+            _loadFirebaseLoyalty();
           }
+          notifyListeners();
+        }),
+      );
+      _subs.add(
+        db.collection('products').snapshots().listen((snapshot) {
+          products = snapshot.docs
+              .map((doc) => Product.fromMap(doc.id, doc.data()))
+              .toList()
+            ..sort((a, b) => a.name.compareTo(b.name));
+          catalogLoading = false;
+          catalogFromFirestore = true;
+          catalogError = null;
+          usingSampleData = products.any((product) => product.isSample);
+          notifyListeners();
         }, onError: (Object error) {
-          lastError = 'Products load failed: $error';
+          catalogLoading = false;
+          catalogError = 'Products could not load from Firestore: $error';
+          lastError = catalogError;
           notifyListeners();
         }),
       );
       _subs.add(
         db.collection('offers').snapshots().listen((snapshot) {
-          if (snapshot.docs.isNotEmpty) {
-            offers = snapshot.docs
-                .map((doc) => Offer.fromMap(doc.id, doc.data()))
-                .where((offer) => offer.isActive)
-                .toList();
-            notifyListeners();
-          }
-        }, onError: (Object _) {}),
+          offers = snapshot.docs
+              .map((doc) => Offer.fromMap(doc.id, doc.data()))
+              .where((offer) => offer.isActive)
+              .toList();
+          offersFromFirestore = true;
+          notifyListeners();
+        }, onError: (Object error) {
+          lastError = 'Offers load failed: $error';
+          notifyListeners();
+        }),
       );
       _subs.add(
         db
@@ -612,11 +670,13 @@ class CustomerStore extends ChangeNotifier {
         }, onError: (Object _) {}),
       );
       if (user != null) {
+        _startCustomerOrders();
         _loadFirebaseLoyalty();
       }
       _subs.add(
         db.collection('store_settings').snapshots().listen(
           (snapshot) {
+            settingsFromFirestore = snapshot.docs.isNotEmpty;
             for (final doc in snapshot.docs) {
               if (kAllBranchIds.contains(doc.id)) {
                 settingsByBranch[doc.id] =
@@ -625,11 +685,16 @@ class CustomerStore extends ChangeNotifier {
             }
             notifyListeners();
           },
-          onError: (Object _) {},
+          onError: (Object error) {
+            lastError = 'Store settings load failed: $error';
+            notifyListeners();
+          },
         ),
       );
     } catch (error) {
-      lastError = 'Firebase start failed: $error';
+      catalogLoading = false;
+      catalogError = 'Firebase start failed: $error';
+      lastError = catalogError;
     }
   }
 
@@ -774,6 +839,7 @@ class CustomerStore extends ChangeNotifier {
 
   @override
   void dispose() {
+    _ordersSub?.cancel();
     for (final sub in _subs) {
       sub.cancel();
     }

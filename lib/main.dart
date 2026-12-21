@@ -157,6 +157,25 @@ class _CustomerShellState extends State<CustomerShell> {
                   text:
                       'Sample mode: extracted products, sample prices. No payment is taken.',
                 ),
+              if (kFirebaseConfigured && store.catalogLoading)
+                const SampleBanner(
+                  text: 'Loading products from Firestore...',
+                ),
+              if (kFirebaseConfigured && store.catalogError != null)
+                SampleBanner(text: store.catalogError!),
+              if (kFirebaseConfigured && store.catalogIsEmptyInFirestore)
+                const SampleBanner(
+                  text:
+                      'Firestore products are empty. Manager: open Admin > Products > Import catalog to Firestore.',
+                ),
+              if (kFirebaseConfigured &&
+                  store.catalogFromFirestore &&
+                  store.products.isNotEmpty &&
+                  store.usingSampleData)
+                const SampleBanner(
+                  text:
+                      'Products loaded from Firestore. Extracted prices are sample until owner confirms.',
+                ),
               Expanded(child: pages[tab]),
             ],
           ),
@@ -488,10 +507,21 @@ class _CustomerShellState extends State<CustomerShell> {
 
   Widget _productGrid(List<Product> products, {bool shrinkWrap = false}) {
     if (products.isEmpty) {
-      return const EmptyState(
+      if (store.catalogLoading) {
+        return const Padding(
+          padding: EdgeInsets.all(24),
+          child: Center(child: CircularProgressIndicator()),
+        );
+      }
+      return EmptyState(
         icon: Icons.search_off,
-        title: 'No products found',
-        message: 'Try another search or category.',
+        title: store.catalogIsEmptyInFirestore
+            ? 'No products in Firestore yet'
+            : 'No products found',
+        message: store.catalogIsEmptyInFirestore
+            ? 'Manager must import the catalog in Admin > Products. '
+                'No prototype products are shown as live data.'
+            : 'Try another search or category.',
       );
     }
     return GridView.builder(
