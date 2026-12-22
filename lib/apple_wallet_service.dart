@@ -27,7 +27,7 @@ class AppleWalletService {
 
   static bool get isConfigured => AppleWalletConfig.isConfigured;
 
-  static String get setupMessage =>
+  static const String setupMessage =
       'Apple Wallet setup pending: needs Apple Developer Pass Type ID '
       'certificate and a signed .pkpass server. Your Wallet barcode '
       'below works at POS now.';
