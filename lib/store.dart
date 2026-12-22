@@ -46,20 +46,12 @@ class CustomerStore extends ChangeNotifier {
   /// no category document yet is still shown so products never become
   /// unreachable; a known disabled category stays hidden (its products
   /// still appear under All and in search).
-  List<String> get activeCategoryNames {
-    final names = activeCategories.map((category) => category.name).toList();
-    final known = categories
-        .map((category) => normalizeCategoryName(category.name))
-        .toSet();
-    final unknown = products
-        .map((product) => product.category.trim())
-        .where((name) =>
-            name.isNotEmpty && !known.contains(normalizeCategoryName(name)))
-        .toSet()
-        .toList()
-      ..sort();
-    return <String>[...names, ...unknown];
-  }
+  List<String> get activeCategoryNames =>
+      categoryNamesFromCategoriesAndProducts(
+        categories,
+        products,
+        branchId: selectedBranchId,
+      );
 
   String categoryEmojiFor(String name) {
     for (final category in categories) {

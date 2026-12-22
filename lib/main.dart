@@ -64,7 +64,9 @@ class _CustomerShellState extends State<CustomerShell> {
       final effectiveCategory =
           store.activeCategoryNames.contains(category) ? category : 'All';
       final inCategory =
-          effectiveCategory == 'All' || product.category == effectiveCategory;
+          effectiveCategory == 'All' ||
+              normalizeCategoryName(product.category) ==
+                  normalizeCategoryName(effectiveCategory);
       final inSearch = query.isEmpty ||
           product.name.toLowerCase().contains(query) ||
           product.category.toLowerCase().contains(query);
@@ -353,22 +355,22 @@ class _CustomerShellState extends State<CustomerShell> {
 
   Widget _categoryChips() {
     final all = <String>['All', ...store.activeCategoryNames];
-    return SizedBox(
-      height: 38,
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-        scrollDirection: Axis.horizontal,
-        itemCount: all.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 6),
-        itemBuilder: (context, index) {
-          final name = all[index];
-          return CategoryImageChip(
-            category: name,
-            emoji: store.categoryEmojiFor(name),
-            selected: category == name,
-            onSelected: (_) => setState(() => category = name),
-          );
-        },
+    // Wrap (not horizontal scroll) so a new category at the end, such as
+    // Vessels after Festival, is visible without swiping sideways.
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: <Widget>[
+          for (final name in all)
+            CategoryImageChip(
+              category: name,
+              emoji: store.categoryEmojiFor(name),
+              selected: category == name,
+              onSelected: (_) => setState(() => category = name),
+            ),
+        ],
       ),
     );
   }
