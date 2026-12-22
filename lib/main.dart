@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 
 import 'account_avatar.dart';
 import 'app_theme.dart';
@@ -14,6 +15,7 @@ import 'models.dart';
 import 'payment_config.dart';
 import 'product_thumb.dart';
 import 'sign_in_page.dart';
+import 'smart_features.dart';
 import 'store.dart';
 import 'wallet_page.dart';
 
@@ -55,9 +57,14 @@ class _CustomerShellState extends State<CustomerShell> {
   final TextEditingController _reviewController = TextEditingController();
   int _reviewRating = 5;
   String category = 'All';
+  final SpeechToText _speech = SpeechToText();
+  bool _listening = false;
+
+  AppLabels get labels => store.labels;
 
   @override
   void dispose() {
+    _speech.stop();
     _searchController.dispose();
     store.dispose();
     super.dispose();
@@ -67,12 +74,15 @@ class _CustomerShellState extends State<CustomerShell> {
     final query = search.trim().toLowerCase();
     return store.products.where((product) {
       final inBranch = product.availableAt(store.selectedBranchId);
-      final effectiveCategory =
-          store.activeCategoryNames.contains(category) ? category : 'All';
-      final inCategory =
-          effectiveCategory == 'All' ||
-              normalizeCategoryName(product.category) ==
-                  normalizeCategoryName(effectiveCategory);
+      final effectiveCategory = category == 'Favourites' ||
+              store.activeCategoryNames.contains(category)
+          ? category
+          : 'All';
+      final inCategory = effectiveCategory == 'All' ||
+          (effectiveCategory == 'Favourites'
+              ? store.isFavourite(product.id)
+              : normalizeCategoryName(product.category) ==
+                  normalizeCategoryName(effectiveCategory));
       final inSearch = query.isEmpty ||
           product.name.toLowerCase().contains(query) ||
           product.category.toLowerCase().contains(query);
@@ -110,7 +120,7 @@ class _CustomerShellState extends State<CustomerShell> {
             ),
             actions: <Widget>[
               IconButton(
-                tooltip: 'Cart',
+                tooltip: labels.cart,
                 onPressed: () => goTo(2),
                 icon: Badge(
                   isLabelVisible: store.cartCount > 0,
@@ -172,15 +182,15 @@ class _CustomerShellState extends State<CustomerShell> {
             selectedIndex: tab,
             onDestinationSelected: goTo,
             destinations: <NavigationDestination>[
-              const NavigationDestination(
-                icon: Icon(Icons.home_outlined),
-                selectedIcon: Icon(Icons.home),
-                label: 'Home',
+              NavigationDestination(
+                icon: const Icon(Icons.home_outlined),
+                selectedIcon: const Icon(Icons.home),
+                label: labels.home,
               ),
-              const NavigationDestination(
-                icon: Icon(Icons.storefront_outlined),
-                selectedIcon: Icon(Icons.storefront),
-                label: 'Shop',
+              NavigationDestination(
+                icon: const Icon(Icons.storefront_outlined),
+                selectedIcon: const Icon(Icons.storefront),
+                label: labels.shop,
               ),
               NavigationDestination(
                 icon: Badge(
@@ -189,17 +199,17 @@ class _CustomerShellState extends State<CustomerShell> {
                   child: const Icon(Icons.shopping_cart_outlined),
                 ),
                 selectedIcon: const Icon(Icons.shopping_cart),
-                label: 'Cart',
+                label: labels.cart,
               ),
-              const NavigationDestination(
-                icon: Icon(Icons.receipt_long_outlined),
-                selectedIcon: Icon(Icons.receipt_long),
-                label: 'Orders',
+              NavigationDestination(
+                icon: const Icon(Icons.receipt_long_outlined),
+                selectedIcon: const Icon(Icons.receipt_long),
+                label: labels.orders,
               ),
-              const NavigationDestination(
-                icon: Icon(Icons.person_outline),
-                selectedIcon: Icon(Icons.person),
-                label: 'Profile',
+              NavigationDestination(
+                icon: const Icon(Icons.person_outline),
+                selectedIcon: const Icon(Icons.person),
+                label: labels.profile,
               ),
             ],
           ),
@@ -302,7 +312,7 @@ class _CustomerShellState extends State<CustomerShell> {
         onChanged: (value) => setState(() => search = value),
         textInputAction: TextInputAction.search,
         decoration: InputDecoration(
-          hintText: 'Search atta, rice, paneer...',
+          hintText: labels.searchHint,
           hintStyle: const TextStyle(fontSize: 13),
           prefixIcon: const Icon(Icons.search, color: kGreen, size: 20),
           prefixIconConstraints:
@@ -323,6 +333,18 @@ class _CustomerShellState extends State<CustomerShell> {
                   icon: const Icon(Icons.close, color: kMuted, size: 19),
                 ),
               IconButton(
+                tooltip: _listening ? 'Listening... tap to stop' : 'Voice search',
+                padding: EdgeInsets.zero,
+                constraints:
+                    const BoxConstraints.tightFor(width: 36, height: 36),
+                onPressed: _toggleVoiceSearch,
+                icon: Icon(
+                  _listening ? Icons.mic : Icons.mic_none,
+                  color: _listening ? const Color(0xFFB3261E) : kGreen,
+                  size: 21,
+                ),
+              ),
+              IconButton(
                 tooltip: 'Scan price',
                 padding: EdgeInsets.zero,
                 constraints:
@@ -337,7 +359,7 @@ class _CustomerShellState extends State<CustomerShell> {
             ],
           ),
           suffixIconConstraints: BoxConstraints(
-            minWidth: search.isEmpty ? 36 : 72,
+            minWidth: search.isEmpty ? 72 : 108,
             minHeight: 36,
           ),
           contentPadding:
@@ -359,8 +381,101 @@ class _CustomerShellState extends State<CustomerShell> {
     );
   }
 
+  Future<void> _toggleVoiceSearch() async {
+    if (_listening) {
+      await _speech.stop();
+      if (mounted) setState(() => _listening = false);
+      return;
+    }
+    try {
+      final available = await _speech.initialize(
+        onError: (error) {
+          if (!mounted) return;
+          setState(() => _listening = false);
+          _snack('Voice search unavailable (${error.errorMsg}). '
+              'Allow microphone permission, or type your search.');
+        },
+        onStatus: (status) {
+          if (mounted && (status == 'done' || status == 'notListening')) {
+            setState(() => _listening = false);
+          }
+        },
+      );
+      if (!available) {
+        if (mounted) {
+          _snack('Voice search is not available on this device/browser, '
+              'or microphone permission was denied. Type your search.');
+        }
+        return;
+      }
+      if (mounted) setState(() => _listening = true);
+      await _speech.listen(
+        localeId: languageByCode(store.languageCode).speechLocale,
+        onResult: (result) {
+          final words = result.recognizedWords.trim();
+          if (words.isEmpty || !mounted) return;
+          _searchController.text = words;
+          _searchController.selection =
+              TextSelection.collapsed(offset: words.length);
+          setState(() {
+            search = words;
+            if (result.finalResult) _listening = false;
+          });
+        },
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _listening = false);
+      _snack('Voice search could not start. Allow microphone '
+          'permission, or type your search.');
+    }
+  }
+
+  Widget _favouriteButton(Product product, {VoidCallback? onChanged}) {
+    final favourite = store.isFavourite(product.id);
+    return IconButton(
+      tooltip: favourite ? 'Remove from favourites' : 'Add to favourites',
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+      onPressed: () async {
+        await store.toggleFavourite(product);
+        onChanged?.call();
+        if (mounted) {
+          _snack(favourite
+              ? 'Removed ${product.name} from favourites.'
+              : 'Added ${product.name} to ${labels.favourites}.');
+        }
+      },
+      icon: Icon(
+        favourite ? Icons.favorite : Icons.favorite_border,
+        size: 21,
+        color: favourite ? const Color(0xFFB3261E) : kMuted,
+      ),
+    );
+  }
+
+  Widget _notifyMeButton(Product product) {
+    final requested = store.isBackInStockRequested(product);
+    return FilledButton.icon(
+      onPressed: requested
+          ? null
+          : () async => _snack(await store.requestBackInStock(product)),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 30),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        backgroundColor: kGold,
+        foregroundColor: kGreen,
+        textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900),
+      ),
+      icon: Icon(requested ? Icons.notifications_active : Icons.notifications_outlined,
+          size: 16),
+      label: Text(requested ? 'Requested' : labels.notifyMe),
+    );
+  }
+
   Widget _categoryChips() {
-    final all = <String>['All', ...store.activeCategoryNames];
+    final all = <String>['All', 'Favourites', ...store.activeCategoryNames];
     // Wrap (not horizontal scroll) so a new category at the end, such as
     // Vessels after Festival, is visible without swiping sideways.
     return Padding(
@@ -372,7 +487,10 @@ class _CustomerShellState extends State<CustomerShell> {
           for (final name in all)
             CategoryImageChip(
               category: name,
-              emoji: store.categoryEmojiFor(name),
+              label: name == 'Favourites' ? labels.favourites : name,
+              emoji: name == 'Favourites'
+                  ? '❤️'
+                  : store.categoryEmojiFor(name),
               selected: category == name,
               onSelected: (_) => setState(() => category = name),
             ),
@@ -396,10 +514,12 @@ class _CustomerShellState extends State<CustomerShell> {
   }
 
   void _showProductDetail(Product product) {
+    store.recordViewed(product);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (sheetContext) => Padding(
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) => Padding(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -419,6 +539,8 @@ class _CustomerShellState extends State<CustomerShell> {
                     ),
                   ),
                 ),
+                _favouriteButton(product,
+                    onChanged: () => setSheetState(() {})),
               ],
             ),
             const SizedBox(height: 4),
@@ -458,7 +580,36 @@ class _CustomerShellState extends State<CustomerShell> {
                 'Manufacturer barcode: ${product.barcode}',
                 style: const TextStyle(color: kMuted, fontSize: 12.5),
               ),
+            const SizedBox(height: 14),
+            Row(
+              children: <Widget>[
+                _favouriteButton(product,
+                    onChanged: () => setSheetState(() {})),
+                Text(
+                  store.isFavourite(product.id)
+                      ? labels.favourites
+                      : 'Add to ${labels.favourites}',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w800, color: kGreen),
+                ),
+                const Spacer(),
+                if (product.soldOutAt(store.selectedBranchId))
+                  _notifyMeButton(product)
+                else
+                  FilledButton.icon(
+                    onPressed: () {
+                      store.addToCart(product);
+                      setSheetState(() {});
+                      _snack('Added ${product.name} to ${labels.cart}.');
+                    },
+                    icon: const Icon(Icons.add_shopping_cart, size: 18),
+                    label: Text(
+                        '${labels.cart} (${store.qtyInCart(product.id)})'),
+                  ),
+              ],
+            ),
           ],
+        ),
         ),
       ),
     );
@@ -507,6 +658,7 @@ class _CustomerShellState extends State<CustomerShell> {
                     ],
                   ),
                 ),
+                _favouriteButton(product),
               ],
             ),
             const SizedBox(height: 6),
@@ -547,9 +699,21 @@ class _CustomerShellState extends State<CustomerShell> {
                   ),
                 ),
                 if (product.soldOutAt(store.selectedBranchId))
-                  const Chip(
-                    label: Text('Sold out'),
-                    visualDensity: VisualDensity.compact,
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: <Widget>[
+                      Text(
+                        labels.soldOut,
+                        style: const TextStyle(
+                          color: Color(0xFFB3261E),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      _notifyMeButton(product),
+                    ],
                   )
                 else if (qty == 0)
                   IconButton.filled(
@@ -622,14 +786,20 @@ class _CustomerShellState extends State<CustomerShell> {
         );
       }
       return EmptyState(
-        icon: Icons.search_off,
+        icon: category == 'Favourites'
+            ? Icons.favorite_border
+            : Icons.search_off,
         title: store.catalogIsEmptyInFirestore
             ? 'No products in Firestore yet'
-            : 'No products found',
+            : category == 'Favourites'
+                ? 'No ${labels.favourites} yet'
+                : 'No products found',
         message: store.catalogIsEmptyInFirestore
             ? 'Manager must import the catalog in Admin > Products. '
                 'No prototype products are shown as live data.'
-            : 'Try another search or category.',
+            : category == 'Favourites'
+                ? 'Tap the heart on any product to save it here.'
+                : 'Try another search or category.',
       );
     }
     return GridView.builder(
@@ -687,6 +857,86 @@ class _CustomerShellState extends State<CustomerShell> {
     );
   }
 
+  Widget _productStrip(String title, List<Product> products,
+      {VoidCallback? onSeeAll}) {
+    if (products.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        SectionTitle(
+          title: title,
+          trailing: onSeeAll == null
+              ? null
+              : TextButton(
+                  onPressed: onSeeAll, child: Text(labels.seeAll)),
+        ),
+        SizedBox(
+          height: 78,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            itemCount: products.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              final product = products[index];
+              return SizedBox(
+                width: 196,
+                child: Card(
+                  margin: EdgeInsets.zero,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => _showProductDetail(product),
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Row(
+                        children: <Widget>[
+                          ProductThumb(product: product, size: 44),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  product.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    height: 1.05,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                Text(
+                                  product.soldOutAt(store.selectedBranchId)
+                                      ? labels.soldOut
+                                      : money(product.price),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w900,
+                                    color: product.soldOutAt(
+                                            store.selectedBranchId)
+                                        ? const Color(0xFFB3261E)
+                                        : kGreen,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          _favouriteButton(product),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _homePage() {
     final open = store.settings.openNow;
     final branch = store.branch;
@@ -739,8 +989,16 @@ class _CustomerShellState extends State<CustomerShell> {
           ),
         ),
         _categoryChips(),
+        if (category == 'All' && search.trim().isEmpty) ...<Widget>[
+          _productStrip(labels.favourites, store.favouriteProducts,
+              onSeeAll: () => setState(() {
+                    category = 'Favourites';
+                    tab = 1;
+                  })),
+          _productStrip(labels.recentlyViewed, store.recentlyViewedProducts),
+        ],
         if (store.visibleOffers.isNotEmpty) ...<Widget>[
-          const SectionTitle(title: 'Offers'),
+          SectionTitle(title: labels.offers),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Column(
@@ -790,12 +1048,15 @@ class _CustomerShellState extends State<CustomerShell> {
           ),
         ],
         SectionTitle(
-          title: category == 'All' || !store.activeCategoryNames.contains(category)
-                      ? 'Popular groceries'
-                      : category,
+          title: category == 'Favourites'
+              ? labels.favourites
+              : category == 'All' ||
+                      !store.activeCategoryNames.contains(category)
+                  ? labels.popular
+                  : category,
           trailing: TextButton(
             onPressed: () => goTo(1),
-            child: const Text('See all'),
+            child: Text(labels.seeAll),
           ),
         ),
         _productGrid(visibleProducts.take(6).toList(), shrinkWrap: true),
@@ -866,7 +1127,7 @@ class _CustomerShellState extends State<CustomerShell> {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             children: <Widget>[
               Text(
-                'Your cart - ${store.branch.name} pickup',
+                '${labels.yourCart} - ${store.branch.name} pickup',
                 style: const TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w900,
@@ -879,8 +1140,8 @@ class _CustomerShellState extends State<CustomerShell> {
                 style: const TextStyle(color: kMuted),
               ),
               const SizedBox(height: 12),
-              const Text(
-                'Items',
+              Text(
+                labels.items,
                 style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w900,
@@ -969,7 +1230,7 @@ class _CustomerShellState extends State<CustomerShell> {
               width: double.infinity,
               child: FilledButton(
                 onPressed: _showCheckout,
-                child: Text('Checkout - ${money(store.payableTotal)}'),
+                child: Text('${labels.checkout} - ${money(store.payableTotal)}'),
               ),
             ),
           ),
@@ -1189,6 +1450,7 @@ class _CustomerShellState extends State<CustomerShell> {
     final expiryController = TextEditingController(text: '12/34');
     final cvcController = TextEditingController(text: '123');
     var saveCard = false;
+    var substitution = store.substitutionPreference;
     String? paymentError;
 
     final confirmed = await showModalBottomSheet<bool>(
@@ -1211,8 +1473,8 @@ class _CustomerShellState extends State<CustomerShell> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    const Text(
-                      'Pickup checkout',
+                    Text(
+                      labels.pickupCheckout,
                       style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w900,
@@ -1265,6 +1527,30 @@ class _CustomerShellState extends State<CustomerShell> {
                             selected: selectedSlot == slot,
                             onSelected: (_) =>
                                 setSheetState(() => selectedSlot = slot),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      labels.substitutionTitle,
+                      style: const TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'If we cannot pack an item, what should we do?',
+                      style: TextStyle(color: kMuted, fontSize: 12.5),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: <Widget>[
+                        for (final value in kSubstitutionPreferences)
+                          ChoiceChip(
+                            label: Text(labels.substitutionLabel(value)),
+                            selected: substitution == value,
+                            onSelected: (_) =>
+                                setSheetState(() => substitution = value),
                           ),
                       ],
                     ),
@@ -1421,6 +1707,7 @@ class _CustomerShellState extends State<CustomerShell> {
       stripePaymentIntentId: isStripe
           ? 'pi_test_simulated_${DateTime.now().millisecondsSinceEpoch}'
           : null,
+      substitutionPreference: substitution,
     );
     if (!mounted) return;
     await showDialog<void>(
@@ -1437,6 +1724,8 @@ class _CustomerShellState extends State<CustomerShell> {
             'Payment: ${order.paymentMethod} - '
             '${order.paymentStatusLabel}\n'
             'Total: ${money(order.total)}\n'
+            '${labels.substitutionTitle}: '
+            '${labels.substitutionLabel(order.substitutionPreference)}\n'
             '${order.promoDiscount > 0 ? 'Promo ${order.promoCode}: -${money(order.promoDiscount)}\n' : ''}'
             '${order.giftCardAmount > 0 ? 'Gift card ${order.giftCardCode}: -${money(order.giftCardAmount)}\n' : ''}'
             '${order.loyaltyPointsRedeemed > 0 ? 'Points redeemed: ${order.loyaltyPointsRedeemed} (-${money(order.loyaltyDiscount)})\n' : ''}'
@@ -1458,10 +1747,10 @@ class _CustomerShellState extends State<CustomerShell> {
 
   Widget _ordersPage() {
     if (store.orders.isEmpty) {
-      return const EmptyState(
+      return EmptyState(
         icon: Icons.receipt_long_outlined,
-        title: 'No orders yet',
-        message: 'Your pickup orders will appear here. Reorder in one tap.',
+        title: 'No ${labels.orders} yet',
+        message: 'Your pickup orders will appear here. ${labels.reorder} in one tap.',
       );
     }
     return ListView.separated(
@@ -1489,7 +1778,7 @@ class _CustomerShellState extends State<CustomerShell> {
                       ),
                     ),
                     Chip(
-                      label: Text(order.status),
+                      label: Text(orderStatusLabel(order.status)),
                       visualDensity: VisualDensity.compact,
                     ),
                   ],
@@ -1512,6 +1801,18 @@ class _CustomerShellState extends State<CustomerShell> {
                     color: kGreen,
                     fontWeight: FontWeight.w800,
                     fontSize: 12.5,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                OrderStatusTimeline(status: order.status),
+                const SizedBox(height: 8),
+                Text(
+                  '${labels.substitutionTitle}: '
+                  '${labels.substitutionLabel(order.substitutionPreference)}',
+                  style: const TextStyle(
+                    color: kMuted,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -1555,18 +1856,16 @@ class _CustomerShellState extends State<CustomerShell> {
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   onPressed: () {
-                    store.reorder(order);
+                    final added = store.reorder(order);
                     goTo(2);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'Available items added to ${store.branch.name} cart.',
-                        ),
-                      ),
-                    );
+                    _snack(added == 0
+                        ? 'Nothing from this order is available at '
+                            '${store.branch.name} right now.'
+                        : '$added item(s) added to ${store.branch.name} '
+                            '${labels.cart}. Sold-out items were skipped.');
                   },
                   icon: const Icon(Icons.replay),
-                  label: const Text('Reorder'),
+                  label: Text(labels.reorder),
                 ),
               ],
             ),
@@ -1877,6 +2176,83 @@ class _CustomerShellState extends State<CustomerShell> {
     );
   }
 
+  Widget _shoppingPreferencesCard() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              labels.language,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w900,
+                color: kGreen,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                for (final language in kAppLanguages)
+                  ChoiceChip(
+                    label: Text(language.code == 'en'
+                        ? language.label
+                        : '${language.nativeLabel} (${language.label})'),
+                    selected: store.languageCode == language.code,
+                    onSelected: (_) => store.setLanguage(language.code),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Text(
+              labels.substitutionTitle,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w900,
+                color: kGreen,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                for (final value in kSubstitutionPreferences)
+                  ChoiceChip(
+                    label: Text(labels.substitutionLabel(value)),
+                    selected: store.substitutionPreference == value,
+                    onSelected: (_) => store.setSubstitutionPreference(value),
+                  ),
+              ],
+            ),
+            const Divider(height: 24),
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.favorite, color: Color(0xFFB3261E)),
+              title: Text(
+                '${labels.favourites} (${store.favouriteProducts.length})',
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+              subtitle: Text(store.recentlyViewedProducts.isEmpty
+                  ? 'Tap the heart on any product to save it.'
+                  : '${labels.recentlyViewed}: '
+                      '${store.recentlyViewedProducts.length} product(s)'),
+              trailing: const Icon(Icons.chevron_right, color: kGreen),
+              onTap: () => setState(() {
+                category = 'Favourites';
+                tab = 1;
+              }),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _profilePage() {
     final user = store.user;
     return ListView(
@@ -1912,6 +2288,8 @@ class _CustomerShellState extends State<CustomerShell> {
           icon: const Icon(Icons.wallet_outlined),
           label: const Text('Open Rewards Wallet'),
         ),
+        const SizedBox(height: 12),
+        _shoppingPreferencesCard(),
         const SizedBox(height: 12),
         _memberCardSection(),
         _parityProfileSection(),

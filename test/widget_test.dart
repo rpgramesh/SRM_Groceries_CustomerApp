@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kisaan_foods_customer/models.dart';
+import 'package:kisaan_foods_customer/smart_features.dart';
 
 void main() {
   test('sample money formatting', () {
@@ -146,5 +147,50 @@ void main() {
     expect(isValidEan13(code), isTrue);
     expect(code.startsWith('29'), isTrue);
     expect(memberRedemptionCode('KF-M-1001').length, 4);
+  });
+
+  test('substitution preference contract and order round trip', () {
+    expect(normalizeSubstitutionPreference('Call me'), 'call_me');
+    expect(normalizeSubstitutionPreference('no_substitution'),
+        'no_substitution');
+    expect(normalizeSubstitutionPreference('anything'), 'allow_similar');
+    final order = ShopOrder(
+      id: 'o1',
+      pickupCode: 'KF-1',
+      customerName: 'Test',
+      customerPhone: '0400000000',
+      customerId: 'guest',
+      items: const <OrderItem>[],
+      total: 0,
+      pickupTime: 'Today 6:00 pm',
+      createdAt: DateTime(2026, 12, 22),
+      substitutionPreference: 'call_me',
+    );
+    expect(order.toMap()['substitutionPreference'], 'call_me');
+    expect(ShopOrder.fromMap('o1', order.toMap()).substitutionPreference,
+        'call_me');
+    // Legacy orders without the field default to allow similar.
+    expect(ShopOrder.fromMap('o2', <String, dynamic>{}).substitutionPreference,
+        'allow_similar');
+  });
+
+  test('order timeline maps existing statuses', () {
+    expect(orderTimelineStep('new'), 0);
+    expect(orderTimelineStep('accepted'), 1);
+    expect(orderTimelineStep('packing'), 2);
+    expect(orderTimelineStep('ready'), 3);
+    expect(orderTimelineStep('completed'), 4);
+    expect(orderTimelineStep('cancelled'), -1);
+    expect(orderStatusLabel('new'), 'Placed');
+  });
+
+  test('core labels in five languages with English fallback', () {
+    expect(AppLabels.of('en').cart, 'Cart');
+    expect(AppLabels.of('ta').favourites, 'பிடித்தவை');
+    expect(AppLabels.of('te').notifyMe, 'నాకు తెలియజేయండి');
+    expect(AppLabels.of('hi').substitutionLabel('call_me'), 'मुझे कॉल करें');
+    expect(AppLabels.of('pa').reorder, 'ਮੁੜ ਆਰਡਰ ਕਰੋ');
+    expect(AppLabels.of('xx').home, 'Home');
+    expect(languageByCode('pa').speechLocale, 'pa_IN');
   });
 }

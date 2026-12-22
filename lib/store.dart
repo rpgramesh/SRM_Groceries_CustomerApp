@@ -16,6 +16,7 @@ import 'firebase_options.dart';
 import 'models.dart';
 import 'payment_config.dart';
 import 'sample_data.dart';
+import 'smart_features.dart';
 
 class CustomerStore extends ChangeNotifier {
   CustomerStore() {
@@ -26,6 +27,7 @@ class CustomerStore extends ChangeNotifier {
     _loadSelectedBranch();
     _loadLocalOrders();
     _loadLocalLoyalty();
+    _loadSmartPrefs();
     if (kFirebaseConfigured) {
       _startFirestore();
     }
@@ -111,6 +113,195 @@ class CustomerStore extends ChangeNotifier {
   }
   final Map<String, int> cart = <String, int>{};
   List<ShopOrder> orders = <ShopOrder>[];
+
+  // ---- Smart features (v27) ----
+  // Favourites / recently viewed / language / substitution preference
+  // persist on this device (SharedPreferences) and, when signed in,
+  // merge with customers/{uid} so they follow the customer.
+  Set<String> favouriteIds = <String>{};
+  List<String> recentlyViewedIds = <String>[];
+  String languageCode = 'en';
+  String substitutionPreference = 'allow_similar';
+
+  /// Local back-in-stock keys 'productId|branchId' (guest/sample, or
+  /// cloud write failed). Signed-in requests also go to Firestore
+  /// back_in_stock_requests; see [requestBackInStock].
+  Set<String> backInStockLocal = <String>{};
+
+  AppLabels get labels => AppLabels.of(languageCode);
+  bool isFavourite(String productId) => favouriteIds.contains(productId);
+  bool isBackInStockRequested(Product product) =>
+      backInStockLocal.contains('${product.id}|$selectedBranchId');
+
+  List<Product> get favouriteProducts => favouriteIds
+      .map(productById)
+      .whereType<Product>()
+      .where((product) => product.availableAt(selectedBranchId))
+      .toList();
+
+  List<Product> get recentlyViewedProducts => recentlyViewedIds
+      .map(productById)
+      .whereType<Product>()
+      .where((product) => product.availableAt(selectedBranchId))
+      .toList();
+
+  Future<void> _loadSmartPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      favouriteIds =
+          (prefs.getStringList('kisaan_favourites') ?? <String>[]).toSet();
+      recentlyViewedIds =
+          prefs.getStringList('kisaan_recently_viewed') ?? <String>[];
+      languageCode =
+          languageByCode(prefs.getString('kisaan_language')).code;
+      substitutionPreference = normalizeSubstitutionPreference(
+          prefs.getString('kisaan_substitution_preference'));
+      backInStockLocal =
+          (prefs.getStringList('kisaan_back_in_stock') ?? <String>[]).toSet();
+      notifyListeners();
+    } catch (_) {
+      // Defaults stay if local preferences cannot be read.
+    }
+  }
+
+  Future<void> _saveSmartPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+          'kisaan_favourites', favouriteIds.toList());
+      await prefs.setStringList(
+          'kisaan_recently_viewed', recentlyViewedIds);
+      await prefs.setString('kisaan_language', languageCode);
+      await prefs.setString(
+          'kisaan_substitution_preference', substitutionPreference);
+      await prefs.setStringList(
+          'kisaan_back_in_stock', backInStockLocal.toList());
+    } catch (_) {
+      // In-memory values still apply for this session.
+    }
+  }
+
+  /// Best-effort merge into customers/{uid}; never blocks the UI.
+  Future<void> _saveSmartPrefsToCloud() async {
+    final currentUser = user;
+    if (!kFirebaseConfigured || currentUser == null) return;
+    try {
+      await FirebaseFirestore.instance
+          .collection('customers')
+          .doc(currentUser.uid)
+          .set(<String, dynamic>{
+        'favouriteProductIds': favouriteIds.toList(),
+        'preferredLanguage': languageCode,
+        'substitutionPreference': substitutionPreference,
+        'updatedAt': DateTime.now().toIso8601String(),
+      }, SetOptions(merge: true));
+    } catch (_) {
+      // Local copy is already saved; cloud merge retries next change.
+    }
+  }
+
+  /// On sign-in: union local + cloud favourites (nothing is lost),
+  /// cloud language/substitution win only when present.
+  Future<void> _loadCustomerSmartPrefs() async {
+    final currentUser = user;
+    if (!kFirebaseConfigured || currentUser == null) return;
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('customers')
+          .doc(currentUser.uid)
+          .get();
+      final data = doc.data();
+      if (data != null) {
+        final cloudFavourites = data['favouriteProductIds'];
+        if (cloudFavourites is List) {
+          favouriteIds = <String>{
+            ...favouriteIds,
+            ...cloudFavourites.map((value) => value.toString()),
+          };
+        }
+        if (data['preferredLanguage'] != null) {
+          languageCode =
+              languageByCode(data['preferredLanguage'].toString()).code;
+        }
+        if (data['substitutionPreference'] != null) {
+          substitutionPreference = normalizeSubstitutionPreference(
+              data['substitutionPreference'].toString());
+        }
+      }
+      await _saveSmartPrefs();
+      await _saveSmartPrefsToCloud();
+      notifyListeners();
+    } catch (_) {
+      // Local preferences keep working without the cloud merge.
+    }
+  }
+
+  Future<void> toggleFavourite(Product product) async {
+    if (!favouriteIds.remove(product.id)) favouriteIds.add(product.id);
+    notifyListeners();
+    await _saveSmartPrefs();
+    await _saveSmartPrefsToCloud();
+  }
+
+  void recordViewed(Product product) {
+    recentlyViewedIds = <String>[
+      product.id,
+      ...recentlyViewedIds.where((id) => id != product.id),
+    ].take(12).toList();
+    notifyListeners();
+    _saveSmartPrefs();
+  }
+
+  Future<void> setLanguage(String code) async {
+    languageCode = languageByCode(code).code;
+    notifyListeners();
+    await _saveSmartPrefs();
+    await _saveSmartPrefsToCloud();
+  }
+
+  Future<void> setSubstitutionPreference(String value) async {
+    substitutionPreference = normalizeSubstitutionPreference(value);
+    notifyListeners();
+    await _saveSmartPrefs();
+    await _saveSmartPrefsToCloud();
+  }
+
+  /// Notify-me for a sold-out product at the selected branch.
+  /// Signed in + Firebase: writes back_in_stock_requests/{uid_product_branch}
+  /// {productId, productName, branchId, customerId, email,
+  ///  status: 'waiting', createdAt}. Otherwise saved on this device
+  /// only, and the returned message says so plainly.
+  Future<String> requestBackInStock(Product product) async {
+    backInStockLocal.add('${product.id}|$selectedBranchId');
+    notifyListeners();
+    await _saveSmartPrefs();
+    final currentUser = user;
+    if (!kFirebaseConfigured || currentUser == null) {
+      return 'Saved on this device. Sign in so Kisaan Foods can '
+          'notify you when ${product.name} is back at ${branch.name}.';
+    }
+    final safeId = '${currentUser.uid}_${product.id}_$selectedBranchId'
+        .replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    try {
+      await FirebaseFirestore.instance
+          .collection('back_in_stock_requests')
+          .doc(safeId)
+          .set(<String, dynamic>{
+        'productId': product.id,
+        'productName': product.name,
+        'branchId': selectedBranchId,
+        'customerId': currentUser.uid,
+        'email': currentUser.email ?? '',
+        'status': 'waiting',
+        'createdAt': DateTime.now().toIso8601String(),
+      }, SetOptions(merge: true));
+      return 'We will notify you when ${product.name} is back '
+          'at ${branch.name}.';
+    } catch (error) {
+      return 'Saved on this device. Cloud request failed '
+          '(check connection / updated Firestore rules): $error';
+    }
+  }
 
   // ---- Loyalty points (v5) ----
   LoyaltySettings loyaltySettings = LoyaltySettings();
@@ -438,16 +629,21 @@ class CustomerStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void reorder(ShopOrder order) {
+  /// Re-add an order's available items (capped at branch stock).
+  /// Returns how many distinct items were added.
+  int reorder(ShopOrder order) {
+    var added = 0;
     for (final item in order.items) {
       final product = productById(item.productId);
       if (product != null && !product.soldOutAt(selectedBranchId)) {
         final next = qtyInCart(product.id) + item.qty;
         final branchStock = product.stockAt(selectedBranchId);
         cart[product.id] = next > branchStock ? branchStock : next;
+        added++;
       }
     }
     notifyListeners();
+    return added;
   }
 
   Future<ShopOrder> placePickupOrder({
@@ -458,7 +654,10 @@ class CustomerStore extends ChangeNotifier {
     String paymentStatus = 'pending',
     String? paymentReference,
     String? stripePaymentIntentId,
+    String? substitutionPreference,
   }) async {
+    final chosenSubstitution = normalizeSubstitutionPreference(
+        substitutionPreference ?? this.substitutionPreference);
     final items = cartItems;
     final subtotal = cartTotal;
     final redeemPoints = effectiveRedeemPoints;
@@ -509,6 +708,7 @@ class CustomerStore extends ChangeNotifier {
       giftCardCode: appliedGiftCard?.code,
       giftCardAmount: giftDisc,
       referralCode: enteredReferralCode,
+      substitutionPreference: chosenSubstitution,
     );
     LoyaltyTransaction? redeemTx;
     if (redeemPoints > 0 && account != null) {
@@ -541,6 +741,8 @@ class CustomerStore extends ChangeNotifier {
       appliedGiftCard!.history = <String>['Used ${money(giftDisc)} on ${order.pickupCode} at ${branch.name}', ...appliedGiftCard!.history];
     }
     orders = <ShopOrder>[order, ...orders];
+    // Remember the checkout choice as the profile preference.
+    await setSubstitutionPreference(chosenSubstitution);
     clearCart();
     await _saveLocalOrders();
     await _saveLocalLoyalty();
@@ -636,6 +838,7 @@ class CustomerStore extends ChangeNotifier {
 
   Future<String?> _afterSignIn(String provider) async {
     await _saveCustomerProfile(provider);
+    await _loadCustomerSmartPrefs();
     _startCustomerOrders();
     await _loadFirebaseLoyalty();
     notifyListeners();
@@ -810,6 +1013,7 @@ class CustomerStore extends ChangeNotifier {
             _startCustomerOrders();
             _loadFirebaseLoyalty();
             _loadParityForUser();
+            _loadCustomerSmartPrefs();
           }
           notifyListeners();
         }),
