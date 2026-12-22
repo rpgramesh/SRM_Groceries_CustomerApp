@@ -296,6 +296,7 @@ class CustomerStore extends ChangeNotifier {
             price: product.price,
             qty: qty,
             imageUrl: product.imageUrl,
+            imageAsset: product.imageAsset,
             emoji: product.emoji,
             category: product.category,
           ),
