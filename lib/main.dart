@@ -99,11 +99,6 @@ class _CustomerShellState extends State<CustomerShell> {
             ),
             actions: <Widget>[
               IconButton(
-                tooltip: 'Scan price',
-                onPressed: _openBarcodeScan,
-                icon: const Icon(Icons.qr_code_scanner),
-              ),
-              IconButton(
                 tooltip: 'Cart',
                 onPressed: () => goTo(2),
                 icon: Badge(
@@ -301,18 +296,39 @@ class _CustomerShellState extends State<CustomerShell> {
           prefixIcon: const Icon(Icons.search, color: kGreen, size: 20),
           prefixIconConstraints:
               const BoxConstraints(minWidth: 36, minHeight: 36),
-          suffixIcon: search.isEmpty
-              ? null
-              : IconButton(
+          suffixIcon: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (search.isNotEmpty)
+                IconButton(
                   tooltip: 'Clear search',
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints.tightFor(width: 36, height: 36),
                   onPressed: () {
                     _searchController.clear();
                     setState(() => search = '');
                   },
                   icon: const Icon(Icons.close, color: kMuted, size: 19),
                 ),
-          suffixIconConstraints:
-              const BoxConstraints(minWidth: 36, minHeight: 36),
+              IconButton(
+                tooltip: 'Scan price',
+                padding: EdgeInsets.zero,
+                constraints:
+                    const BoxConstraints.tightFor(width: 36, height: 36),
+                onPressed: _openBarcodeScan,
+                icon: const Icon(
+                  Icons.qr_code_scanner,
+                  color: kGreen,
+                  size: 21,
+                ),
+              ),
+            ],
+          ),
+          suffixIconConstraints: BoxConstraints(
+            minWidth: search.isEmpty ? 36 : 72,
+            minHeight: 36,
+          ),
           contentPadding:
               const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
           border: OutlineInputBorder(
