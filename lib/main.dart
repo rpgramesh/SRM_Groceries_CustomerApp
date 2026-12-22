@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import 'account_avatar.dart';
 import 'app_theme.dart';
 import 'barcode_scan_page.dart';
 import 'barcode_widget.dart';
@@ -127,25 +128,14 @@ class _CustomerShellState extends State<CustomerShell> {
                   onTap: () => goTo(4),
                   child: Tooltip(
                     message: store.user?.displayName ?? 'Profile',
-                    child: CircleAvatar(
+                    child: AccountAvatar(
+                      photoUrl: store.user?.photoURL,
+                      initial: store.user?.displayName?.trim().isNotEmpty == true
+                          ? store.user!.displayName!.trim()[0]
+                          : 'G',
                       radius: 17,
                       backgroundColor: kGold,
-                      backgroundImage: store.user?.photoURL != null &&
-                              store.user!.photoURL!.isNotEmpty
-                          ? NetworkImage(store.user!.photoURL!)
-                          : null,
-                      child: store.user?.photoURL == null ||
-                              store.user!.photoURL!.isEmpty
-                          ? Text(
-                              (store.user?.displayName?.trim().isNotEmpty ==
-                                      true
-                                  ? store.user!.displayName!.trim()[0]
-                                  : 'G')
-                                  .toUpperCase(),
-                              style: const TextStyle(
-                                  color: kGreen,
-                                  fontWeight: FontWeight.w900))
-                          : null,
+                      foregroundColor: kGreen,
                     ),
                   ),
                 ),
@@ -1761,18 +1751,13 @@ class _CustomerShellState extends State<CustomerShell> {
             const SizedBox(height: 12),
             Row(
               children: <Widget>[
-                CircleAvatar(
+                AccountAvatar(
+                  photoUrl: photo,
+                  initial: name,
                   radius: 30,
                   backgroundColor: kGreen,
-                  backgroundImage:
-                      photo != null && photo.isNotEmpty ? NetworkImage(photo) : null,
-                  child: photo == null || photo.isEmpty
-                      ? Text(name[0].toUpperCase(),
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 24,
-                              fontWeight: FontWeight.w900))
-                      : null,
+                  foregroundColor: Colors.white,
+                  fontSize: 24,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
