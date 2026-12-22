@@ -112,6 +112,27 @@ class _CustomerShellState extends State<CustomerShell> {
               ],
             ),
             actions: <Widget>[
+              if (MediaQuery.sizeOf(context).width >= 700)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: FilledButton.icon(
+                    onPressed: _openBarcodeScan,
+                    icon: const Icon(Icons.qr_code_scanner, size: 19),
+                    label: const Text('Scan price'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: kGold,
+                      foregroundColor: kGreen,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      textStyle: const TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                  ),
+                )
+              else
+                IconButton(
+                  tooltip: 'Scan price',
+                  onPressed: _openBarcodeScan,
+                  icon: const Icon(Icons.qr_code_scanner),
+                ),
               IconButton(
                 tooltip: 'Cart',
                 onPressed: () => goTo(2),
