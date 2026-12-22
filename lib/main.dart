@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import 'app_theme.dart';
+import 'barcode_scan_page.dart';
 import 'barcode_widget.dart';
 import 'firebase_options.dart';
 import 'models.dart';
@@ -295,14 +296,44 @@ class _CustomerShellState extends State<CustomerShell> {
     );
   }
 
+  void _openBarcodeScan() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BarcodeScanPage(
+          store: store,
+          onViewCart: () => goTo(2),
+        ),
+      ),
+    );
+  }
+
+  Widget _scanPriceButton() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: FilledButton.icon(
+        onPressed: _openBarcodeScan,
+        icon: const Icon(Icons.qr_code_scanner),
+        label: const Text('Scan barcode in store - check price'),
+        style: FilledButton.styleFrom(
+          minimumSize: const Size.fromHeight(46),
+        ),
+      ),
+    );
+  }
+
   Widget _searchBox() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
       child: TextField(
         onChanged: (value) => setState(() => search = value),
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           hintText: 'Search atta, rice, paneer, spices...',
-          prefixIcon: Icon(Icons.search, color: kGreen),
+          prefixIcon: const Icon(Icons.search, color: kGreen),
+          suffixIcon: IconButton(
+            tooltip: 'Scan barcode - check price',
+            onPressed: _openBarcodeScan,
+            icon: const Icon(Icons.qr_code_scanner, color: kGreen),
+          ),
         ),
       ),
     );
@@ -713,6 +744,7 @@ class _CustomerShellState extends State<CustomerShell> {
             ],
           ),
         ),
+        _scanPriceButton(),
         _searchBox(),
         _categoryChips(),
         if (store.visibleOffers.isNotEmpty) ...<Widget>[
@@ -781,6 +813,7 @@ class _CustomerShellState extends State<CustomerShell> {
     return Column(
       children: <Widget>[
         _branchSelector(),
+        _scanPriceButton(),
         _searchBox(),
         _categoryChips(),
         Expanded(child: _productGrid(visibleProducts)),

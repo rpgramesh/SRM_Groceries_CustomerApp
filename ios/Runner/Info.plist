@@ -45,5 +45,7 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Kisaan Foods uses the camera to scan product barcodes in store so you can check the price.</string>
 </dict>
 </plist>

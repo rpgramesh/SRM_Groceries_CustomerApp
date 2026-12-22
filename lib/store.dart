@@ -213,6 +213,63 @@ class CustomerStore extends ChangeNotifier {
     return null;
   }
 
+  /// In-store price check: match manufacturer OR Kisaan internal
+  /// barcode in the live product list first, then query Firestore
+  /// directly so a just-added product is found before the stream
+  /// refreshes. UPC-A / EAN-13 leading-zero forms match.
+  Product? productByBarcode(String code) {
+    for (final product in products) {
+      if (barcodeCodesMatch(product.internalBarcode, code) ||
+          barcodeCodesMatch(product.barcode, code)) {
+        return product;
+      }
+    }
+    return null;
+  }
+
+  Future<Product?> lookupBarcode(String rawCode) async {
+    final code = normalizeBarcodeCode(rawCode);
+    if (code.isEmpty) return null;
+    final local = productByBarcode(code);
+    if (local != null || !kFirebaseConfigured) return local;
+    final variants = <String>{code};
+    if (code.length == 12) variants.add('0$code');
+    if (code.length == 13 && code.startsWith('0')) {
+      variants.add(code.substring(1));
+    }
+    try {
+      final db = FirebaseFirestore.instance;
+      for (final field in <String>[
+        'internalBarcode',
+        'manufacturerBarcode',
+        'barcode',
+      ]) {
+        for (final variant in variants) {
+          final snapshot = await db
+              .collection('products')
+              .where(field, isEqualTo: variant)
+              .limit(1)
+              .get();
+          if (snapshot.docs.isNotEmpty) {
+            final doc = snapshot.docs.first;
+            final product = Product.fromMap(doc.id, doc.data());
+            final index = products.indexWhere((item) => item.id == product.id);
+            if (index >= 0) {
+              products[index] = product;
+            } else {
+              products = <Product>[...products, product];
+            }
+            notifyListeners();
+            return product;
+          }
+        }
+      }
+    } catch (_) {
+      // Stream-loaded products above remain the fallback.
+    }
+    return null;
+  }
+
   int qtyInCart(String productId) => cart[productId] ?? 0;
 
   int get cartCount => cart.values.fold(0, (sum, qty) => sum + qty);
