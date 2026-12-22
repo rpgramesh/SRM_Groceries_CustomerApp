@@ -72,3 +72,9 @@ Admin POS supports Cash, External EFTPOS, Zeller, Square, Bank transfer and Othe
 Google/Facebook/email sign-in pages, guest/sample mode, Stripe test
 checkout (Customer) and Admin Payments tab. See root README v9
 section for Firebase/Meta/Stripe setup. Secrets never in app/chat.
+
+## Barcode labels (v12, 1.11.0+12)
+
+Tap a product to see its detail with barcode graphic: Kisaan
+internal EAN-13 label code (KF ...) plus manufacturer barcode
+when known. Admin generates/prints the shelf labels.

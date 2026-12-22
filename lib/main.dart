@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import 'app_theme.dart';
+import 'barcode_widget.dart';
 import 'firebase_options.dart';
 import 'models.dart';
 import 'payment_config.dart';
@@ -330,6 +331,80 @@ class _CustomerShellState extends State<CustomerShell> {
 
   Widget _productCard(Product product) {
     final qty = store.qtyInCart(product.id);
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => _showProductDetail(product),
+        child: _productCardBody(product, qty),
+      ),
+    );
+  }
+
+  void _showProductDetail(Product product) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              '${product.emoji} ${product.name}',
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w900,
+                color: kGreen,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${product.category} - ${product.unit} - '
+              '${branchById(store.selectedBranchId).name}',
+              style: const TextStyle(color: kMuted),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              money(product.price),
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w900,
+                color: kGreen,
+              ),
+            ),
+            if (product.isSample)
+              const Text(
+                'Extracted product - sample price, owner to confirm',
+                style: TextStyle(color: kGold, fontWeight: FontWeight.w800),
+              ),
+            const SizedBox(height: 14),
+            const Text(
+              'Barcode',
+              style: TextStyle(fontWeight: FontWeight.w900, color: kGreen),
+            ),
+            const SizedBox(height: 6),
+            Ean13Barcode(code: product.labelBarcode, height: 52),
+            if (product.hasInternalBarcode)
+              Text(
+                internalBarcodeLabel(product.internalBarcode),
+                style: const TextStyle(color: kMuted, fontSize: 12.5),
+              ),
+            if (product.barcode != null)
+              Text(
+                'Manufacturer barcode: ${product.barcode}',
+                style: const TextStyle(color: kMuted, fontSize: 12.5),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _productCardBody(Product product, int qty) {
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
