@@ -15,6 +15,7 @@ import 'payment_config.dart';
 import 'product_thumb.dart';
 import 'sign_in_page.dart';
 import 'store.dart';
+import 'wallet_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -657,7 +658,11 @@ class _CustomerShellState extends State<CustomerShell> {
           dense: true,
           visualDensity: VisualDensity.compact,
           contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-          onTap: () => goTo(4),
+          onTap: () => Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => WalletPage(store: store),
+            ),
+          ),
           leading: const CircleAvatar(
             backgroundColor: kGreen,
             child: Icon(Icons.card_membership, color: Colors.white),
@@ -673,7 +678,7 @@ class _CustomerShellState extends State<CustomerShell> {
           subtitle: Text(
             '${store.loyaltySettings.redeemPoints} points = '
             '${money(store.loyaltySettings.redeemValue)} off pickup. '
-            'Member ${account.memberId}'
+            'Tap for Wallet barcode. Member ${account.memberId}'
             '${account.isSample ? ' (sample member)' : ''}',
           ),
           trailing: const Icon(Icons.chevron_right, color: kGreen),
@@ -1898,6 +1903,16 @@ class _CustomerShellState extends State<CustomerShell> {
             icon: const Icon(Icons.logout),
             label: const Text('Sign out'),
           ),
+        FilledButton.icon(
+          onPressed: () => Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => WalletPage(store: store),
+            ),
+          ),
+          icon: const Icon(Icons.wallet_outlined),
+          label: const Text('Open Rewards Wallet'),
+        ),
+        const SizedBox(height: 12),
         _memberCardSection(),
         _parityProfileSection(),
         _branchSelector(),
