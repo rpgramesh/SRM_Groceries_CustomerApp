@@ -48,6 +48,11 @@ class _CustomerShellState extends State<CustomerShell> {
   int tab = 0;
   final TextEditingController _searchController = TextEditingController();
   String search = '';
+  final TextEditingController _promoController = TextEditingController();
+  final TextEditingController _giftController = TextEditingController();
+  final TextEditingController _referralController = TextEditingController();
+  final TextEditingController _reviewController = TextEditingController();
+  int _reviewRating = 5;
   String category = 'All';
 
   @override
@@ -915,6 +920,8 @@ class _CustomerShellState extends State<CustomerShell> {
                 ),
               _loyaltyCartCard(),
               const SizedBox(height: 12),
+              _promoGiftCartCard(),
+              const SizedBox(height: 12),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -927,6 +934,8 @@ class _CustomerShellState extends State<CustomerShell> {
                           '(${store.effectiveRedeemPoints} points)',
                           -store.loyaltyDiscount,
                         ),
+                      if (store.promoDiscount > 0) _totalRow('Promo ${store.appliedPromo?.code ?? ''}', -store.promoDiscount),
+                      if (store.giftCardDiscount > 0) _totalRow('Gift card ${store.appliedGiftCard?.code ?? ''}', -store.giftCardDiscount),
                       _totalRow('Pickup', 0, freeLabel: 'FREE'),
                       const Divider(),
                       _totalRow(
@@ -1089,6 +1098,51 @@ class _CustomerShellState extends State<CustomerShell> {
     );
   }
 
+
+  void _snack(String msg) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  Widget _promoGiftCartCard() {
+    return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+      const Row(children: <Widget>[Icon(Icons.card_giftcard, color: kGold), SizedBox(width: 8), Text('Promo code & gift card', style: TextStyle(fontWeight: FontWeight.w900, color: kGreen, fontSize: 16))]),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, children: <Widget>[for (final promo in store.promoCodes) Chip(label: Text('${promo.code} - ${promo.label}'))]),
+      Row(children: <Widget>[Expanded(child: TextField(controller: _promoController, decoration: const InputDecoration(labelText: 'Promo code'))), const SizedBox(width: 8), FilledButton(onPressed: () => _snack(store.applyPromo(_promoController.text)), child: const Text('Apply'))]),
+      if (store.appliedPromo != null) TextButton(onPressed: store.removePromo, child: Text('Remove ${store.appliedPromo!.code} (-${money(store.promoDiscount)})')),
+      const Divider(),
+      if (store.giftCards.isEmpty) const Text('No gift cards yet. Buy or claim in Profile.', style: TextStyle(color: kMuted))
+      else for (final card in store.giftCards) ListTile(dense: true, leading: const Icon(Icons.card_giftcard, color: kGold), title: Text('${card.code} - ${money(card.balance)}'), subtitle: Text(card.isActive ? 'Balance available' : 'Disabled'), trailing: FilledButton(onPressed: card.usable ? () => _snack(store.applyGiftCard(card)) : null, child: const Text('Use'))),
+      if (store.appliedGiftCard != null) TextButton(onPressed: store.removeGiftCard, child: Text('Remove gift card (-${money(store.giftCardDiscount)})')),
+    ])));
+  }
+  Widget _parityProfileSection() {
+    final avg = store.reviews.isEmpty ? 0.0 : store.reviews.fold(0,(a,r)=>a+r.rating)/store.reviews.length;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+      const SectionTitle(title: 'Gift cards, referral & more'),
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+        Row(children: <Widget>[const KisaanLogo(), const SizedBox(width: 12), Expanded(child: Text('Gift card balance: ${money(store.giftCards.where((c)=>c.isActive).fold(0.0,(a,c)=>a+c.balance))}', style: const TextStyle(fontWeight: FontWeight.w900, color: kGreen)))]),
+        const Text('Buy is Stripe TEST simulation only. Live gift cards need server payment verification. Saved cards are held by Stripe via server, never in app.', style: TextStyle(color: kMuted, fontSize: 12.5)),
+        Wrap(spacing: 8, children: <Widget>[for (final amt in <double>[25,50,100]) FilledButton(onPressed: () async => _snack(await store.buyGiftCardTest(amt,'')), child: Text('Buy ${money(amt)} test'))]),
+        Row(children: <Widget>[Expanded(child: TextField(controller: _giftController, decoration: const InputDecoration(labelText: 'Claim gift card code'))), const SizedBox(width: 8), OutlinedButton(onPressed: () async => _snack(await store.claimGiftCard(_giftController.text)), child: const Text('Claim'))]),
+        for (final card in store.giftCards) ListTile(dense:true, leading: const Icon(Icons.card_giftcard,color:kGold), title: Text('${card.code} - ${money(card.balance)}'), subtitle: Text(card.history.isEmpty?'No history':card.history.first)),
+      ]))),
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+        Text('Refer a friend: ${store.myReferralCode}', style: const TextStyle(fontWeight: FontWeight.w900,color:kGreen,fontSize:16)),
+        const Text('Friend gets 100 points, you get 200 points after Admin approves first completed order.', style: TextStyle(color:kMuted)),
+        Row(children: <Widget>[Expanded(child: TextField(controller:_referralController,decoration:const InputDecoration(labelText:'Friend referral code'))),const SizedBox(width:8),FilledButton(onPressed:() async=>_snack(await store.submitReferral(_referralController.text)),child:const Text('Save'))]),
+        for(final r in store.referrals) Text('Referral ${r.referrerCode}: ${r.status}'),
+      ]))),
+      const SectionTitle(title: 'Notifications & offers'),
+      if(store.notifications.isEmpty) const Card(child:ListTile(leading:Icon(Icons.notifications,color:kGold),title:Text('No notifications yet'),subtitle:Text('Admin offers and announcements will appear here.')))
+      else for(final n in store.notifications.where((n)=>n.branchId=='both'||n.branchId==store.selectedBranchId)) Card(child:ListTile(leading:const Icon(Icons.notifications,color:kGold),title:Text(n.title,style:const TextStyle(fontWeight:FontWeight.w800)),subtitle:Text(n.body))),
+      SectionTitle(title: 'Reviews ${store.reviews.isEmpty?'':'(${avg.toStringAsFixed(1)} stars)'}'),
+      Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:<Widget>[
+        Row(children:<Widget>[for(int i=1;i<=5;i++) IconButton(onPressed:()=>setState(()=>_reviewRating=i),icon:Icon(i<=_reviewRating?Icons.star:Icons.star_border,color:kGold))]),
+        TextField(controller:_reviewController,decoration:const InputDecoration(labelText:'Write a review')),
+        const SizedBox(height:8), SizedBox(width:double.infinity,child:FilledButton(onPressed:() async=>_snack(await store.submitReview(_reviewRating,_reviewController.text)),child:const Text('Publish review'))),
+      ]))),
+      for(final r in store.reviews.take(10)) Card(child:ListTile(leading:const Icon(Icons.star,color:kGold),title:Text('${r.rating} stars - ${r.customerName}'),subtitle:Text('${r.text}${r.adminReply.isEmpty?'':'\nKisaan reply: ${r.adminReply}'}'))),
+      const Card(child:ListTile(leading:Icon(Icons.credit_card,color:kGold),title:Text('Saved payment methods'),subtitle:Text('Stripe test card 4242 at checkout. Real saved cards need Stripe Customer + server setup; card numbers are never stored in this app.'))),
+    ]);
+  }
   Widget _totalRow(String label, double value,
       {bool bold = false, String? freeLabel}) {
     return Padding(
@@ -1298,6 +1352,8 @@ class _CustomerShellState extends State<CustomerShell> {
                         'Loyalty (${store.effectiveRedeemPoints} points)',
                         -store.loyaltyDiscount,
                       ),
+                    if (store.promoDiscount > 0) _totalRow('Promo ${store.appliedPromo?.code ?? ''}', -store.promoDiscount),
+                    if (store.giftCardDiscount > 0) _totalRow('Gift card', -store.giftCardDiscount),
                     _totalRow(
                         paymentProvider == 'stripe'
                             ? 'Pay now (Stripe test)'
@@ -1376,6 +1432,8 @@ class _CustomerShellState extends State<CustomerShell> {
             'Payment: ${order.paymentMethod} - '
             '${order.paymentStatusLabel}\n'
             'Total: ${money(order.total)}\n'
+            '${order.promoDiscount > 0 ? 'Promo ${order.promoCode}: -${money(order.promoDiscount)}\n' : ''}'
+            '${order.giftCardAmount > 0 ? 'Gift card ${order.giftCardCode}: -${money(order.giftCardAmount)}\n' : ''}'
             '${order.loyaltyPointsRedeemed > 0 ? 'Points redeemed: ${order.loyaltyPointsRedeemed} (-${money(order.loyaltyDiscount)})\n' : ''}'
             '${order.loyaltyPointsEarned > 0 ? 'Points to earn on pickup: about ${order.loyaltyPointsEarned}\n' : ''}'
             '\n'
@@ -1841,6 +1899,7 @@ class _CustomerShellState extends State<CustomerShell> {
             label: const Text('Sign out'),
           ),
         _memberCardSection(),
+        _parityProfileSection(),
         _branchSelector(),
         const SectionTitle(title: 'Store information'),
         Card(

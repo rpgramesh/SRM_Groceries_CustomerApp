@@ -154,7 +154,7 @@ class CustomerStore extends ChangeNotifier {
       loyaltySettings.discountForPoints(effectiveRedeemPoints);
 
   double get payableTotal {
-    final total = cartTotal - loyaltyDiscount;
+    final total = cartTotal - promoDiscount - loyaltyDiscount - giftCardDiscount;
     return total < 0 ? 0 : total;
   }
 
@@ -174,6 +174,82 @@ class CustomerStore extends ChangeNotifier {
   }
 
   void useMaxRedeemPoints() => setRedeemPoints(maxRedeemPoints);
+
+  // ---- Parity v26: gift cards, promo, referral, notifications, reviews ----
+  List<GiftCard> giftCards = <GiftCard>[];
+  List<PromoCode> promoCodes = <PromoCode>[
+    PromoCode(code:'KISAAN10',title:'10% off groceries',percentOff:10,minimumSpend:30),
+    PromoCode(code:'WELCOME5',title:'A\$5 off first pickup',amountOff:5,minimumSpend:25),
+  ];
+  List<AppNotification> notifications = <AppNotification>[];
+  List<ShopReview> reviews = <ShopReview>[];
+  List<ReferralRecord> referrals = <ReferralRecord>[];
+  PromoCode? appliedPromo;
+  GiftCard? appliedGiftCard;
+  String? enteredReferralCode;
+  double get promoDiscount => appliedPromo != null && appliedPromo!.validFor(cartTotal, selectedBranchId) ? appliedPromo!.discountFor(cartTotal) : 0;
+  double get giftCardDiscount {
+    final after = cartTotal - promoDiscount - loyaltyDiscount;
+    if (appliedGiftCard == null || !appliedGiftCard!.usable || after <= 0) return 0;
+    return appliedGiftCard!.balance > after ? after : appliedGiftCard!.balance;
+  }
+  String get myReferralCode {
+    final id = user?.uid ?? loyaltyAccount?.memberId ?? 'GUEST';
+    final clean = id.replaceAll(RegExp(r'[^A-Za-z0-9]'),'').toUpperCase();
+    return 'KF${clean.length >= 6 ? clean.substring(0,6) : clean}';
+  }
+  String applyPromo(String raw) {
+    final code = raw.trim().toUpperCase();
+    for (final promo in promoCodes) {
+      if (promo.code.toUpperCase() == code) {
+        if (!promo.validFor(cartTotal, selectedBranchId)) return 'Promo not valid for this cart/branch or expired.';
+        appliedPromo = promo; notifyListeners(); return 'Promo applied: ${promo.title}';
+      }
+    }
+    return 'Promo code not found.';
+  }
+  void removePromo(){appliedPromo=null;notifyListeners();}
+  String applyGiftCard(GiftCard card){ if(!card.usable) return 'Gift card has no balance or is disabled.'; appliedGiftCard=card; notifyListeners(); return 'Gift card applied: ${money(card.balance)} balance.'; }
+  void removeGiftCard(){appliedGiftCard=null;notifyListeners();}
+  Future<String> buyGiftCardTest(double amount,String recipient) async {
+    if (kFirebaseConfigured && user == null) return 'Sign in to buy a gift card.';
+    final code='KFGIFT${DateTime.now().millisecondsSinceEpoch % 100000000}';
+    final card=GiftCard(code:code,initialAmount:amount,balance:amount,ownerId:user?.uid??'sample-member-1',ownerEmail:user?.email??'',recipientName:recipient,branchId:selectedBranchId,source:'stripe_test',paymentStatus:'test_paid_server_verification_pending',history:<String>['Bought ${money(amount)} - Stripe TEST simulation']);
+    giftCards=<GiftCard>[card,...giftCards]; notifyListeners();
+    if(kFirebaseConfigured){try{await FirebaseFirestore.instance.collection('gift_cards').doc(code).set(card.toMap());}catch(e){return 'Gift card saved on device. Cloud failed: $e';}}
+    return 'Gift card $code created (Stripe test only).';
+  }
+  Future<String> claimGiftCard(String raw) async {
+    final code=raw.trim().toUpperCase(); if(code.isEmpty) return 'Enter gift card code.';
+    GiftCard? card; for(final c in giftCards){if(c.code.toUpperCase()==code) card=c;}
+    if(card==null && kFirebaseConfigured){
+      if(user==null) return 'Sign in to claim a gift card.';
+      try{final doc=await FirebaseFirestore.instance.collection('gift_cards').doc(code).get(); if(doc.exists&&doc.data()!=null) card=GiftCard.fromMap(doc.id,doc.data()!);}catch(e){return 'Claim failed: $e';}
+    }
+    if(card==null) return 'Gift card not found.';
+    if(card.ownerId.isNotEmpty && card.ownerId != (user?.uid??'sample-member-1')) return 'Gift card already claimed.';
+    card.ownerId=user?.uid??'sample-member-1'; card.ownerEmail=user?.email??card.ownerEmail; card.history=<String>['Claimed by ${card.ownerEmail}',...card.history];
+    if(!giftCards.any((c)=>c.code==card!.code)) giftCards=<GiftCard>[card,...giftCards];
+    notifyListeners();
+    if(kFirebaseConfigured){try{await FirebaseFirestore.instance.collection('gift_cards').doc(card.code).set(card.toMap(),SetOptions(merge:true));}catch(e){return 'Claimed on device. Cloud failed: $e';}}
+    return 'Gift card claimed. Balance ${money(card.balance)}.';
+  }
+  Future<String> submitReferral(String raw) async {
+    final code=raw.trim().toUpperCase(); if(code.isEmpty||code==myReferralCode) return 'Enter a friend referral code (not your own).';
+    enteredReferralCode=code;
+    final rec=ReferralRecord(id:'ref-${user?.uid??'sample'}-$code',referrerCode:code,friendId:user?.uid??'sample-member-1',friendEmail:user?.email??'');
+    referrals=<ReferralRecord>[rec,...referrals.where((r)=>r.id!=rec.id)]; notifyListeners();
+    if(kFirebaseConfigured && user!=null){try{await FirebaseFirestore.instance.collection('referrals').doc(rec.id).set(rec.toMap());}catch(e){return 'Referral saved on device. Cloud failed: $e';}}
+    return 'Referral saved. Friend 100 pts + referrer 200 pts after Admin approves first completed order.';
+  }
+  Future<String> submitReview(int rating,String text) async {
+    if(text.trim().isEmpty) return 'Write a short review.';
+    final review=ShopReview(id:'review-${DateTime.now().millisecondsSinceEpoch}',customerId:user?.uid??'sample-member-1',customerName:user?.displayName??loyaltyAccount?.name??'Kisaan customer',rating:rating,text:text.trim(),branchId:selectedBranchId);
+    reviews=<ShopReview>[review,...reviews]; notifyListeners();
+    if(kFirebaseConfigured){ if(user==null) return 'Sign in to save review to cloud.'; try{await FirebaseFirestore.instance.collection('reviews').doc(review.id).set(review.toMap());}catch(e){return 'Review saved on device. Cloud failed: $e';}}
+    return 'Thanks, review published.';
+  }
+
 
   bool usingSampleData = !kFirebaseConfigured;
   bool catalogLoading = kFirebaseConfigured;
@@ -357,6 +433,8 @@ class CustomerStore extends ChangeNotifier {
   void clearCart() {
     cart.clear();
     selectedRedeemPoints = 0;
+    appliedPromo = null;
+    appliedGiftCard = null;
     notifyListeners();
   }
 
@@ -385,7 +463,9 @@ class CustomerStore extends ChangeNotifier {
     final subtotal = cartTotal;
     final redeemPoints = effectiveRedeemPoints;
     final discount = loyaltySettings.discountForPoints(redeemPoints);
-    final payable = subtotal - discount < 0 ? 0.0 : subtotal - discount;
+    final promoDisc = promoDiscount;
+    final giftDisc = giftCardDiscount;
+    final payable = subtotal - promoDisc - discount - giftDisc < 0 ? 0.0 : subtotal - promoDisc - discount - giftDisc;
     final account = canUseLoyalty ? loyaltyAccount : null;
     final code =
         'KF-${1000 + (DateTime.now().millisecondsSinceEpoch % 9000)}';
@@ -424,6 +504,11 @@ class CustomerStore extends ChangeNotifier {
       // Deduct redeemed points now so they cannot be spent twice;
       // Admin restores them once if the order is cancelled.
       loyaltyRedeemApplied: redeemPoints > 0 && account != null,
+      promoCode: appliedPromo?.code,
+      promoDiscount: promoDisc,
+      giftCardCode: appliedGiftCard?.code,
+      giftCardAmount: giftDisc,
+      referralCode: enteredReferralCode,
     );
     LoyaltyTransaction? redeemTx;
     if (redeemPoints > 0 && account != null) {
@@ -450,6 +535,11 @@ class CustomerStore extends ChangeNotifier {
         ...loyaltyTransactions
       ];
     }
+    if (appliedPromo != null && promoDisc > 0) appliedPromo!.usedCount += 1;
+    if (appliedGiftCard != null && giftDisc > 0) {
+      appliedGiftCard!.balance -= giftDisc;
+      appliedGiftCard!.history = <String>['Used ${money(giftDisc)} on ${order.pickupCode} at ${branch.name}', ...appliedGiftCard!.history];
+    }
     orders = <ShopOrder>[order, ...orders];
     clearCart();
     await _saveLocalOrders();
@@ -468,6 +558,13 @@ class CustomerStore extends ChangeNotifier {
             db.collection('loyalty_transactions').doc(redeemTx.id),
             redeemTx.toMap(),
           );
+        }
+        if (order.giftCardCode != null && order.giftCardAmount > 0) {
+          GiftCard? card; for (final c in giftCards) { if (c.code == order.giftCardCode) card = c; }
+          if (card != null) batch.set(db.collection('gift_cards').doc(card.code), card.toMap(), SetOptions(merge: true));
+        }
+        if (order.promoCode != null && order.promoDiscount > 0) {
+          batch.set(db.collection('promo_codes').doc(order.promoCode), <String,dynamic>{'usedCount': FieldValue.increment(1)}, SetOptions(merge: true));
         }
         await batch.commit();
       } catch (error) {
@@ -712,6 +809,7 @@ class CustomerStore extends ChangeNotifier {
           if (authUser != null) {
             _startCustomerOrders();
             _loadFirebaseLoyalty();
+            _loadParityForUser();
           }
           notifyListeners();
         }),
@@ -780,6 +878,9 @@ class CustomerStore extends ChangeNotifier {
         _startCustomerOrders();
         _loadFirebaseLoyalty();
       }
+      _subs.add(db.collection('promo_codes').snapshots().listen((snap){ if(snap.docs.isNotEmpty) promoCodes=snap.docs.map((d)=>PromoCode.fromMap(d.id,d.data())).where((p)=>p.isActive).toList(); notifyListeners(); }, onError:(Object _){}));
+      _subs.add(db.collection('notifications').snapshots().listen((snap){ notifications=snap.docs.map((d)=>AppNotification.fromMap(d.id,d.data())).where((n)=>n.isActive).toList()..sort((a,b)=>b.createdAt.compareTo(a.createdAt)); notifyListeners(); }, onError:(Object _){}));
+      _subs.add(db.collection('reviews').snapshots().listen((snap){ reviews=snap.docs.map((d)=>ShopReview.fromMap(d.id,d.data())).where((r)=>r.status=='approved').toList()..sort((a,b)=>b.createdAt.compareTo(a.createdAt)); notifyListeners(); }, onError:(Object _){}));
       _subs.add(
         db.collection('store_settings').snapshots().listen(
           (snapshot) {
@@ -846,6 +947,17 @@ class CustomerStore extends ChangeNotifier {
     }
   }
 
+  Future<void> _loadParityForUser() async {
+    final u=user; if(!kFirebaseConfigured||u==null) return;
+    try{
+      final db=FirebaseFirestore.instance;
+      final g=await db.collection('gift_cards').where('ownerId',isEqualTo:u.uid).get();
+      giftCards=g.docs.map((d)=>GiftCard.fromMap(d.id,d.data())).toList();
+      final r=await db.collection('referrals').where('friendId',isEqualTo:u.uid).get();
+      referrals=r.docs.map((d)=>ReferralRecord.fromMap(d.id,d.data())).toList();
+      notifyListeners();
+    }catch(_){}
+  }
   Future<void> _loadLocalLoyalty() async {
     if (kFirebaseConfigured) return;
     try {
