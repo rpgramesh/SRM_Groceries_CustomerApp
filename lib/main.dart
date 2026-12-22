@@ -1058,12 +1058,21 @@ class _CustomerShellState extends State<CustomerShell> {
         onTap: () => _openOffer(offer),
         child: Padding(
           padding: const EdgeInsets.all(10),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              // Admin custom offer image has priority; product image
+              // is only the fallback if the custom link cannot load.
+              if (offer.effectiveCustomImageUrl != null) ...<Widget>[
+                OfferImage(offer: offer, product: first, height: 120),
+                const SizedBox(height: 10),
+              ],
+              Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               ProductThumb(
                 product: first,
-                imageUrl: offer.imageUrl,
+                imageUrl: offer.effectiveCustomImageUrl,
                 imageAsset: offer.imageAsset,
                 name: first?.name ?? offer.title,
                 category: first?.category,
@@ -1138,6 +1147,8 @@ class _CustomerShellState extends State<CustomerShell> {
                     ),
                   ],
                 ),
+              ),
+            ],
               ),
             ],
           ),
