@@ -34,6 +34,44 @@ class CustomerStore extends ChangeNotifier {
   List<Product> products = <Product>[];
   List<Offer> offers = <Offer>[];
 
+  /// Built-in defaults merged with live Firestore `categories`.
+  List<ShopCategory> categories = defaultShopCategories();
+  bool categoriesFromFirestore = false;
+  String? categoriesError;
+
+  List<ShopCategory> get activeCategories =>
+      categories.where((category) => category.isActive).toList();
+
+  /// Active category names for Customer chips. A product category with
+  /// no category document yet is still shown so products never become
+  /// unreachable; a known disabled category stays hidden (its products
+  /// still appear under All and in search).
+  List<String> get activeCategoryNames {
+    final names = activeCategories.map((category) => category.name).toList();
+    final known = categories
+        .map((category) => normalizeCategoryName(category.name))
+        .toSet();
+    final unknown = products
+        .map((product) => product.category.trim())
+        .where((name) =>
+            name.isNotEmpty && !known.contains(normalizeCategoryName(name)))
+        .toSet()
+        .toList()
+      ..sort();
+    return <String>[...names, ...unknown];
+  }
+
+  String categoryEmojiFor(String name) {
+    for (final category in categories) {
+      if (normalizeCategoryName(category.name) ==
+          normalizeCategoryName(name)) {
+        return category.emoji;
+      }
+    }
+    return defaultCategoryEmoji(name);
+  }
+
+
   /// Per-branch settings: store_settings/cobblebank and
   /// store_settings/delahey in Firestore.
   Map<String, StoreSettings> settingsByBranch = defaultBranchSettings();
@@ -701,6 +739,22 @@ class CustomerStore extends ChangeNotifier {
           catalogLoading = false;
           catalogError = 'Products could not load from Firestore: $error';
           lastError = catalogError;
+          notifyListeners();
+        }),
+      );
+      _subs.add(
+        db.collection('categories').snapshots().listen((snapshot) {
+          categories = mergeShopCategories(
+            snapshot.docs
+                .map((doc) => ShopCategory.fromMap(doc.id, doc.data()))
+                .toList(),
+          );
+          categoriesFromFirestore = true;
+          categoriesError = null;
+          notifyListeners();
+        }, onError: (Object error) {
+          // Defaults keep chips working until updated rules publish.
+          categoriesError = 'Categories load failed: $error';
           notifyListeners();
         }),
       );

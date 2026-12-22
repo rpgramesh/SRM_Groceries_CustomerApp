@@ -61,7 +61,10 @@ class _CustomerShellState extends State<CustomerShell> {
     final query = search.trim().toLowerCase();
     return store.products.where((product) {
       final inBranch = product.availableAt(store.selectedBranchId);
-      final inCategory = category == 'All' || product.category == category;
+      final effectiveCategory =
+          store.activeCategoryNames.contains(category) ? category : 'All';
+      final inCategory =
+          effectiveCategory == 'All' || product.category == effectiveCategory;
       final inSearch = query.isEmpty ||
           product.name.toLowerCase().contains(query) ||
           product.category.toLowerCase().contains(query);
@@ -349,7 +352,7 @@ class _CustomerShellState extends State<CustomerShell> {
   }
 
   Widget _categoryChips() {
-    final all = <String>['All', ...kCategories];
+    final all = <String>['All', ...store.activeCategoryNames];
     return SizedBox(
       height: 38,
       child: ListView.separated(
@@ -361,6 +364,7 @@ class _CustomerShellState extends State<CustomerShell> {
           final name = all[index];
           return CategoryImageChip(
             category: name,
+            emoji: store.categoryEmojiFor(name),
             selected: category == name,
             onSelected: (_) => setState(() => category = name),
           );
@@ -774,7 +778,9 @@ class _CustomerShellState extends State<CustomerShell> {
           ),
         ],
         SectionTitle(
-          title: category == 'All' ? 'Popular groceries' : category,
+          title: category == 'All' || !store.activeCategoryNames.contains(category)
+                      ? 'Popular groceries'
+                      : category,
           trailing: TextButton(
             onPressed: () => goTo(1),
             child: const Text('See all'),
