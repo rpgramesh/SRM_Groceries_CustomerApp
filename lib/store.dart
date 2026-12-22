@@ -82,6 +82,50 @@ class CustomerStore extends ChangeNotifier {
   List<Offer> get visibleOffers =>
       offers.where((offer) => offer.activeAt(selectedBranchId)).toList();
 
+  /// Best live offer price for a product at the selected branch.
+  /// Offer price/discount comes from Admin-selected offer products;
+  /// regular product price is never changed in Firestore.
+  Offer? bestOfferForProduct(Product product) {
+    Offer? best;
+    var bestPrice = product.price;
+    for (final offer in visibleOffers) {
+      final price = offer.priceForProduct(product);
+      if (price != null && price < bestPrice) {
+        best = offer;
+        bestPrice = price;
+      }
+    }
+    return best;
+  }
+
+  double effectivePrice(Product product) =>
+      bestOfferForProduct(product)?.priceForProduct(product) ?? product.price;
+
+  double get regularCartTotal {
+    var total = 0.0;
+    cart.forEach((id, qty) {
+      final product = productById(id);
+      if (product != null) total += product.price * qty;
+    });
+    return total;
+  }
+
+  double get offerDiscount {
+    final saving = regularCartTotal - cartTotal;
+    return saving > 0 ? saving : 0;
+  }
+
+  List<String> get appliedOfferTitles {
+    final titles = <String>{};
+    cart.forEach((id, qty) {
+      final product = productById(id);
+      if (product == null || qty <= 0) return;
+      final offer = bestOfferForProduct(product);
+      if (offer != null) titles.add(offer.title);
+    });
+    return titles.toList();
+  }
+
   /// Switch pickup branch. The caller confirms first when the cart has
   /// items; switching always clears the cart so an order can never be
   /// silently sent to the wrong branch.
@@ -575,7 +619,7 @@ class CustomerStore extends ChangeNotifier {
     var total = 0.0;
     cart.forEach((id, qty) {
       final product = productById(id);
-      if (product != null) total += product.price * qty;
+      if (product != null) total += effectivePrice(product) * qty;
     });
     return total;
   }
@@ -590,7 +634,7 @@ class CustomerStore extends ChangeNotifier {
             productId: product.id,
             name: product.name,
             unit: product.unit,
-            price: product.price,
+            price: effectivePrice(product),
             qty: qty,
             imageUrl: product.imageUrl,
             imageAsset: product.imageAsset,
