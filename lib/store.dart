@@ -295,6 +295,9 @@ class CustomerStore extends ChangeNotifier {
             unit: product.unit,
             price: product.price,
             qty: qty,
+            imageUrl: product.imageUrl,
+            emoji: product.emoji,
+            category: product.category,
           ),
         );
       }

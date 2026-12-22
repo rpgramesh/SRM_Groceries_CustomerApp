@@ -12,6 +12,7 @@ import 'barcode_widget.dart';
 import 'firebase_options.dart';
 import 'models.dart';
 import 'payment_config.dart';
+import 'product_thumb.dart';
 import 'sign_in_page.dart';
 import 'store.dart';
 
@@ -338,7 +339,7 @@ class _CustomerShellState extends State<CustomerShell> {
       child: TextField(
         onChanged: (value) => setState(() => search = value),
         decoration: InputDecoration(
-          hintText: 'Search atta, rice, paneer, spices...',
+          hintText: 'Search product or category: atta, rice, paneer...',
           prefixIcon: const Icon(Icons.search, color: kGreen),
           suffixIcon: IconButton(
             tooltip: 'Scan barcode - check price',
@@ -361,8 +362,8 @@ class _CustomerShellState extends State<CustomerShell> {
         separatorBuilder: (_, __) => const SizedBox(width: 6),
         itemBuilder: (context, index) {
           final name = all[index];
-          return ChoiceChip(
-            label: Text(name),
+          return CategoryImageChip(
+            category: name,
             selected: category == name,
             onSelected: (_) => setState(() => category = name),
           );
@@ -395,13 +396,21 @@ class _CustomerShellState extends State<CustomerShell> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(
-              '${product.emoji} ${product.name}',
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w900,
-                color: kGreen,
-              ),
+            Row(
+              children: <Widget>[
+                ProductThumb(product: product, size: 48),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    product.name,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
+                      color: kGreen,
+                    ),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 4),
             Text(
@@ -456,34 +465,7 @@ class _CustomerShellState extends State<CustomerShell> {
           children: <Widget>[
             Row(
               children: <Widget>[
-                Container(
-                  width: 46,
-                  height: 46,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF3E8C8),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: <Widget>[
-                      // Logo fallback behind the category icon, so a
-                      // missing product image never shows a broken box.
-                      Opacity(
-                        opacity: 0.22,
-                        child: Image.asset(
-                          'assets/images/kisaan_logo.png',
-                          width: 44,
-                          fit: BoxFit.contain,
-                          errorBuilder: (context, error, stackTrace) =>
-                              const SizedBox.shrink(),
-                        ),
-                      ),
-                      Text(product.emoji,
-                          style: const TextStyle(fontSize: 24)),
-                    ],
-                  ),
-                ),
+                ProductThumb(product: product, size: 46),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(
@@ -912,6 +894,7 @@ class _CustomerShellState extends State<CustomerShell> {
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Card(
                     child: ListTile(
+                      leading: OrderItemThumb(item: item, size: 40),
                       title: Text(
                         item.name,
                         style: const TextStyle(fontWeight: FontWeight.w800),
@@ -1481,7 +1464,19 @@ class _CustomerShellState extends State<CustomerShell> {
                 ),
                 const SizedBox(height: 8),
                 for (final item in order.items)
-                  Text('${item.qty} x ${item.name} (${item.unit})'),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      children: <Widget>[
+                        OrderItemThumb(item: item, size: 32),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                              '${item.qty} x ${item.name} (${item.unit})'),
+                        ),
+                      ],
+                    ),
+                  ),
                 if (order.loyaltyPointsRedeemed > 0)
                   Text(
                     'Loyalty: ${order.loyaltyPointsRedeemed} points '

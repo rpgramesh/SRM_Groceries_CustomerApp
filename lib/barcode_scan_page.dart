@@ -12,6 +12,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'app_theme.dart';
 import 'barcode_widget.dart';
 import 'models.dart';
+import 'product_thumb.dart';
 import 'store.dart';
 
 class BarcodeScanPage extends StatefulWidget {
@@ -290,16 +291,7 @@ class _BarcodeScanPageState extends State<BarcodeScanPage> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Container(
-                  width: 58,
-                  height: 58,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF3E8C8),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Text(item.emoji, style: const TextStyle(fontSize: 30)),
-                ),
+                ProductThumb(product: item, size: 58),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
