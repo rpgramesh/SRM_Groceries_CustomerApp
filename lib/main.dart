@@ -683,57 +683,45 @@ class _CustomerShellState extends State<CustomerShell> {
         _loyaltyStrip(),
         Container(
           margin: const EdgeInsets.fromLTRB(12, 8, 12, 2),
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           decoration: BoxDecoration(
             color: kGreen,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(14),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: <Widget>[
-              const Align(
-                alignment: Alignment.centerLeft,
-                child: KisaanLogo(compact: true, onDark: true),
+              Icon(
+                open ? Icons.check_circle : Icons.schedule,
+                size: 18,
+                color: Colors.white,
               ),
-              const SizedBox(height: 8),
-              const Text(
-                'Fresh groceries, ready for pickup',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '${branch.name} - ${branch.address}\n'
-                '${branch.hoursLabel} - ${branch.phone}\n'
-                '$kTagline',
-                style: const TextStyle(color: Color(0xFFF3E8C8), fontSize: 12.5),
-              ),
-              const SizedBox(height: 8),
-              Chip(
-                visualDensity: VisualDensity.compact,
-                avatar: Icon(
-                  open ? Icons.check_circle : Icons.schedule,
-                  size: 18,
-                  color: kGreen,
-                ),
-                label: Text(
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
                   open
-                      ? 'Open now - pickup in about ${store.settings.prepMinutes} mins'
-                      : 'Closed now - ${branch.name} opens '
-                          '${Branch.hourLabel(store.settings.openHour)}',
+                      ? '${branch.name} open now - pickup in about '
+                          '${store.settings.prepMinutes} mins - ${branch.hoursLabel}'
+                      : '${branch.name} closed - opens '
+                          '${Branch.hourLabel(store.settings.openHour)} - '
+                          '${branch.hoursLabel}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
-                backgroundColor: Colors.white,
               ),
-              if (store.settings.announcement.isNotEmpty) ...<Widget>[
-                const SizedBox(height: 6),
-                Text(
-                  store.settings.announcement,
-                  style: const TextStyle(color: Colors.white),
+              if (store.settings.announcement.isNotEmpty)
+                Tooltip(
+                  message: store.settings.announcement,
+                  child: const Icon(
+                    Icons.campaign_outlined,
+                    size: 18,
+                    color: Color(0xFFF3E8C8),
+                  ),
                 ),
-              ],
             ],
           ),
         ),
