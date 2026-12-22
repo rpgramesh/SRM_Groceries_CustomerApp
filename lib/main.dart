@@ -46,11 +46,13 @@ class CustomerShell extends StatefulWidget {
 class _CustomerShellState extends State<CustomerShell> {
   final CustomerStore store = CustomerStore();
   int tab = 0;
+  final TextEditingController _searchController = TextEditingController();
   String search = '';
   String category = 'All';
 
   @override
   void dispose() {
+    _searchController.dispose();
     store.dispose();
     super.dispose();
   }
@@ -163,6 +165,12 @@ class _CustomerShellState extends State<CustomerShell> {
                 ),
               ),
             ],
+            bottom: tab == 0 || tab == 1
+                ? PreferredSize(
+                    preferredSize: const Size.fromHeight(54),
+                    child: _headerSearchBox(),
+                  )
+                : null,
           ),
           body: Column(
             children: <Widget>[
@@ -319,32 +327,58 @@ class _CustomerShellState extends State<CustomerShell> {
     );
   }
 
-  Widget _scanPriceButton() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      child: FilledButton.icon(
-        onPressed: _openBarcodeScan,
-        icon: const Icon(Icons.qr_code_scanner),
-        label: const Text('Scan barcode in store - check price'),
-        style: FilledButton.styleFrom(
-          minimumSize: const Size.fromHeight(46),
-        ),
-      ),
-    );
-  }
-
-  Widget _searchBox() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
-      child: TextField(
-        onChanged: (value) => setState(() => search = value),
-        decoration: InputDecoration(
-          hintText: 'Search product or category: atta, rice, paneer...',
-          prefixIcon: const Icon(Icons.search, color: kGreen),
-          suffixIcon: IconButton(
-            tooltip: 'Scan barcode - check price',
-            onPressed: _openBarcodeScan,
-            icon: const Icon(Icons.qr_code_scanner, color: kGreen),
+  Widget _headerSearchBox() {
+    final width = MediaQuery.sizeOf(context).width;
+    return Container(
+      color: kGreen,
+      padding: EdgeInsets.fromLTRB(width >= 700 ? 24 : 12, 2, width >= 700 ? 24 : 12, 10),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 920),
+          child: SizedBox(
+            height: 42,
+            child: TextField(
+              controller: _searchController,
+              onChanged: (value) => setState(() => search = value),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Search product or category: atta, rice, paneer...',
+                hintStyle: const TextStyle(fontSize: 13.5),
+                prefixIcon: const Icon(Icons.search, color: kGreen, size: 21),
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    if (search.isNotEmpty)
+                      IconButton(
+                        tooltip: 'Clear search',
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() => search = '');
+                        },
+                        icon: const Icon(Icons.close, color: kMuted, size: 20),
+                      ),
+                    IconButton(
+                      tooltip: 'Scan barcode - check price',
+                      onPressed: _openBarcodeScan,
+                      icon: const Icon(Icons.qr_code_scanner, color: kGreen, size: 21),
+                    ),
+                  ],
+                ),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide.none,
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide.none,
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: const BorderSide(color: kGold, width: 1.6),
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -725,8 +759,6 @@ class _CustomerShellState extends State<CustomerShell> {
             ],
           ),
         ),
-        _scanPriceButton(),
-        _searchBox(),
         _categoryChips(),
         if (store.visibleOffers.isNotEmpty) ...<Widget>[
           const SectionTitle(title: 'Offers'),
@@ -794,8 +826,6 @@ class _CustomerShellState extends State<CustomerShell> {
     return Column(
       children: <Widget>[
         _branchSelector(),
-        _scanPriceButton(),
-        _searchBox(),
         _categoryChips(),
         Expanded(child: _productGrid(visibleProducts)),
       ],
