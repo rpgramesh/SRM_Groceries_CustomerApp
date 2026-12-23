@@ -1165,6 +1165,7 @@ class _CustomerShellState extends State<CustomerShell> {
               OfferCountdown(
                 offer: offer,
                 compact: true,
+                showExactEndTime: false,
                 onBoundary: () {
                   if (mounted) setState(() {});
                 },
@@ -1264,6 +1265,7 @@ class _CustomerShellState extends State<CustomerShell> {
               const SizedBox(height: 8),
               OfferCountdown(
                 offer: offer,
+                showExactEndTime: false,
                 onBoundary: () => setSheetState(() {}),
               ),
               const SizedBox(height: 12),
