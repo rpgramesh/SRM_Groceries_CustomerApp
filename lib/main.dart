@@ -640,14 +640,15 @@ class _CustomerShellState extends State<CustomerShell> {
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(7),
+        padding: const EdgeInsets.fromLTRB(7, 6, 7, 6),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Row(
               children: <Widget>[
-                ProductThumb(product: product, size: 42),
-                const SizedBox(width: 8),
+                ProductThumb(product: product, size: 40),
+                const SizedBox(width: 7),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -657,7 +658,7 @@ class _CustomerShellState extends State<CustomerShell> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 14,
+                          fontSize: 13.5,
                           height: 1.05,
                           fontWeight: FontWeight.w800,
                           color: kInk,
@@ -670,7 +671,19 @@ class _CustomerShellState extends State<CustomerShell> {
                         style: const TextStyle(
                             color: kMuted, fontSize: 11, height: 1.05),
                       ),
-                      if (product.isSample)
+                      if (product.soldOutAt(store.selectedBranchId))
+                        Text(
+                          labels.soldOut,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFFB3261E),
+                            fontSize: 10,
+                            height: 1.05,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        )
+                      else if (product.isSample)
                         const Text(
                           'Sample price - owner to confirm',
                           maxLines: 1,
@@ -688,70 +701,66 @@ class _CustomerShellState extends State<CustomerShell> {
                 _favouriteButton(product),
               ],
             ),
-            const SizedBox(height: 4),
-            Expanded(
-              child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
+            const SizedBox(height: 3),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: <Widget>[
                 Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: <Widget>[
                       Text(
                         money(product.price),
                         style: const TextStyle(
-                          fontSize: 16,
+                          fontSize: 15.5,
+                          height: 1,
                           fontWeight: FontWeight.w900,
                           color: kGreen,
                         ),
                       ),
-                      if (product.oldPrice != null)
-                        Text(
+                      if (product.oldPrice != null) ...<Widget>[
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
                           money(product.oldPrice!),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: kMuted,
                             decoration: TextDecoration.lineThrough,
-                            fontSize: 12.5,
+                            fontSize: 11.5,
+                            height: 1,
+                          ),
                           ),
                         ),
-                      if (product.lowAt(store.selectedBranchId))
-                        Text(
-                          'Only ${product.stockAt(store.selectedBranchId)} '
-                          'left at ${store.branch.name}',
+                      ],
+                      if (product.lowAt(store.selectedBranchId)) ...<Widget>[
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                          'Only ${product.stockAt(store.selectedBranchId)} left',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: Color(0xFFB3261E),
-                            fontSize: 12,
+                            fontSize: 10.5,
+                            height: 1,
                             fontWeight: FontWeight.w900,
                           ),
+                          ),
                         ),
+                      ],
                     ],
                   ),
                 ),
                 if (product.soldOutAt(store.selectedBranchId))
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: <Widget>[
-                      Text(
-                        labels.soldOut,
-                        style: const TextStyle(
-                          color: Color(0xFFB3261E),
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      _notifyMeButton(product),
-                    ],
-                  )
+                  _notifyMeButton(product)
                 else if (qty == 0)
                   IconButton.filled(
                     tooltip: 'Add ${product.name}',
                     onPressed: () => store.addToCart(product),
                     style: IconButton.styleFrom(
-                      minimumSize: const Size(38, 38),
-                      maximumSize: const Size(38, 38),
+                      minimumSize: const Size(36, 36),
+                      maximumSize: const Size(36, 36),
                       padding: EdgeInsets.zero,
                       backgroundColor: kGreen,
                       foregroundColor: Colors.white,
@@ -762,7 +771,6 @@ class _CustomerShellState extends State<CustomerShell> {
                 else
                   _qtyStepper(product, qty),
               ],
-              ),
             ),
           ],
         ),
@@ -782,6 +790,8 @@ class _CustomerShellState extends State<CustomerShell> {
         children: <Widget>[
           IconButton(
             visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 34, height: 36),
             color: Colors.white,
             onPressed: () => store.setQty(product, qty - 1),
             icon: const Icon(Icons.remove, size: 18),
@@ -795,6 +805,8 @@ class _CustomerShellState extends State<CustomerShell> {
           ),
           IconButton(
             visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 34, height: 36),
             color: atStockCap ? Colors.white38 : Colors.white,
             tooltip: atStockCap
                 ? 'Only ${product.stockAt(store.selectedBranchId)} in stock '
@@ -839,7 +851,7 @@ class _CustomerShellState extends State<CustomerShell> {
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 340,
-        mainAxisExtent: 140,
+        mainAxisExtent: 106,
         crossAxisSpacing: 8,
         mainAxisSpacing: 8,
       ),
