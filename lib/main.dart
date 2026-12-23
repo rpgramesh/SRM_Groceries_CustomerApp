@@ -237,14 +237,6 @@ class _CustomerShellState extends State<CustomerShell> {
                   text:
                       'Firestore products are empty. Manager: open Admin > Products > Import catalog to Firestore.',
                 ),
-              if (kFirebaseConfigured &&
-                  store.catalogFromFirestore &&
-                  store.products.isNotEmpty &&
-                  store.usingSampleData)
-                const SampleBanner(
-                  text:
-                      'Products loaded from Firestore. Extracted prices are sample until owner confirms.',
-                ),
               Expanded(child: pages[tab]),
             ],
           ),
@@ -327,38 +319,95 @@ class _CustomerShellState extends State<CustomerShell> {
   Widget _branchSelector() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: <Widget>[
-          const Text(
-            'Pickup branch',
-            style: TextStyle(fontWeight: FontWeight.w900, color: kGreen),
+          for (final branch in kBranches) ...<Widget>[
+            Expanded(child: _branchButton(branch)),
+            if (branch.id != kBranches.last.id) const SizedBox(width: 8),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _branchButton(Branch branch) {
+    final selected = store.selectedBranchId == branch.id;
+    final settings = store.settingsByBranch[branch.id] ??
+        StoreSettings.forBranch(branch.id);
+    final open = settings.openNow;
+    final status = open
+        ? 'Open now - ${Branch.hourLabel(settings.openHour)}-'
+            '${Branch.hourLabel(settings.closeHour)}'
+        : 'Closed - opens ${Branch.hourLabel(settings.openHour)} - '
+            'closes ${Branch.hourLabel(settings.closeHour)}';
+    final foreground = selected ? Colors.white : kGreen;
+    return Material(
+      color: selected ? kGreen : Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => _switchBranch(branch.id),
+        child: Container(
+          height: 52,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected ? kGreen : const Color(0xFFE3D5B8),
+            ),
           ),
-          const SizedBox(height: 5),
-          Row(
+          child: Row(
             children: <Widget>[
-              for (final branch in kBranches) ...<Widget>[
-                Expanded(
-                  child: ChoiceChip(
-                    label: SizedBox(
-                      width: double.infinity,
-                      child: Text(
-                        '${branch.name}\n'
-                        '${Branch.hourLabel(branch.openHour)} - '
-                        '${Branch.hourLabel(branch.closeHour)}',
-                        textAlign: TextAlign.center,
+              Icon(
+                open ? Icons.check_circle : Icons.schedule,
+                size: 17,
+                color: foreground,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      branch.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: foreground,
+                        fontSize: 14,
+                        height: 1.05,
+                        fontWeight: FontWeight.w900,
                       ),
                     ),
-                    selected: store.selectedBranchId == branch.id,
-                    onSelected: (_) => _switchBranch(branch.id),
+                    Text(
+                      status,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: selected
+                            ? const Color(0xFFF3E8C8)
+                            : kMuted,
+                        fontSize: 10.5,
+                        height: 1.1,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (selected && settings.announcement.isNotEmpty)
+                Tooltip(
+                  message: settings.announcement,
+                  child: const Icon(
+                    Icons.campaign_outlined,
+                    size: 17,
+                    color: Color(0xFFF3E8C8),
                   ),
                 ),
-                if (branch.id != kBranches.last.id)
-                  const SizedBox(width: 8),
-              ],
             ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1042,56 +1091,10 @@ class _CustomerShellState extends State<CustomerShell> {
   }
 
   Widget _homePage() {
-    final open = store.settings.openNow;
-    final branch = store.branch;
     return ListView(
       children: <Widget>[
         _branchSelector(),
         _loyaltyStrip(),
-        Container(
-          margin: const EdgeInsets.fromLTRB(12, 8, 12, 2),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          decoration: BoxDecoration(
-            color: kGreen,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(
-            children: <Widget>[
-              Icon(
-                open ? Icons.check_circle : Icons.schedule,
-                size: 18,
-                color: Colors.white,
-              ),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  open
-                      ? '${branch.name} open now - pickup in about '
-                          '${store.settings.prepMinutes} mins - ${branch.hoursLabel}'
-                      : '${branch.name} closed - opens '
-                          '${Branch.hourLabel(store.settings.openHour)} - '
-                          '${branch.hoursLabel}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              if (store.settings.announcement.isNotEmpty)
-                Tooltip(
-                  message: store.settings.announcement,
-                  child: const Icon(
-                    Icons.campaign_outlined,
-                    size: 18,
-                    color: Color(0xFFF3E8C8),
-                  ),
-                ),
-            ],
-          ),
-        ),
         _categoryChips(),
         if (category == 'All' && search.trim().isEmpty) ...<Widget>[
           _productStrip(labels.favourites, store.favouriteProducts,
