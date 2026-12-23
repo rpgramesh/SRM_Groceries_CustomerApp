@@ -91,6 +91,36 @@ class _CustomerShellState extends State<CustomerShell> {
     super.dispose();
   }
 
+  /// Popular is Admin-selected in Products. Until Admin selects any,
+  /// use this customer's own completed/placed order quantities if
+  /// available; otherwise Home honestly labels the catalog Featured.
+  List<Product> get popularProducts {
+    final branchProducts = store.products
+        .where((product) => product.availableAt(store.selectedBranchId))
+        .toList();
+    final selected = branchProducts.where((p) => p.isPopular).toList()
+      ..sort(comparePopularProducts);
+    if (selected.isNotEmpty) return selected;
+    final quantities = <String, int>{};
+    for (final order in store.orders) {
+      if (order.status == 'cancelled') continue;
+      for (final item in order.items) {
+        quantities[item.productId] =
+            (quantities[item.productId] ?? 0) + item.qty;
+      }
+    }
+    final ordered = branchProducts
+        .where((p) => (quantities[p.id] ?? 0) > 0)
+        .toList()
+      ..sort((a, b) {
+        final byQty = (quantities[b.id] ?? 0).compareTo(quantities[a.id] ?? 0);
+        return byQty != 0 ? byQty : comparePopularProducts(a, b);
+      });
+    return ordered;
+  }
+
+  bool get hasPopularProducts => popularProducts.isNotEmpty;
+
   List<Product> get visibleProducts {
     final query = search.trim().toLowerCase();
     return store.products.where((product) {
@@ -671,7 +701,19 @@ class _CustomerShellState extends State<CustomerShell> {
                         style: const TextStyle(
                             color: kMuted, fontSize: 11, height: 1.05),
                       ),
-                      if (product.soldOutAt(store.selectedBranchId))
+                      if (product.rating > 0)
+                        Text(
+                          '★ ${product.ratingLabel}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: kGold,
+                            fontSize: 10,
+                            height: 1.05,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        )
+                      else if (product.soldOutAt(store.selectedBranchId))
                         Text(
                           labels.soldOut,
                           maxLines: 1,
@@ -1049,14 +1091,25 @@ class _CustomerShellState extends State<CustomerShell> {
               ? labels.favourites
               : category == 'All' ||
                       !store.activeCategoryNames.contains(category)
-                  ? labels.popular
+                  ? (search.trim().isEmpty && hasPopularProducts
+                      ? labels.popular
+                      : search.trim().isEmpty
+                          ? 'Featured groceries'
+                          : labels.popular)
                   : category,
           trailing: TextButton(
             onPressed: () => goTo(1),
             child: Text(labels.seeAll),
           ),
         ),
-        _productGrid(visibleProducts.take(6).toList(), shrinkWrap: true),
+        _productGrid(
+          (category == 'All' && search.trim().isEmpty && hasPopularProducts
+                  ? popularProducts
+                  : visibleProducts)
+              .take(6)
+              .toList(),
+          shrinkWrap: true,
+        ),
       ],
     );
   }
