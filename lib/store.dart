@@ -429,6 +429,9 @@ class CustomerStore extends ChangeNotifier {
           PromoCode(code:'WELCOME5',title:'A\$5 off first pickup',amountOff:5,minimumSpend:25),
         ];
   bool promoCodesFromFirestore = false;
+  String? promoSyncError;
+  int get activePromoCount => promoCodes.where((p)=>p.isActive).length;
+  String get promoDiagnostic => promoSyncError != null ? 'Promo sync error: $promoSyncError' : (!promoCodesFromFirestore ? 'Loading promo codes from Admin...' : '$activePromoCount active promo code(s) live from Admin.');
   List<AppNotification> notifications = <AppNotification>[];
   List<ShopReview> reviews = <ShopReview>[];
   List<ReferralRecord> referrals = <ReferralRecord>[];
@@ -445,6 +448,29 @@ class CustomerStore extends ChangeNotifier {
     final id = user?.uid ?? loyaltyAccount?.memberId ?? 'GUEST';
     final clean = id.replaceAll(RegExp(r'[^A-Za-z0-9]'),'').toUpperCase();
     return 'KF${clean.length >= 6 ? clean.substring(0,6) : clean}';
+  }
+
+  Future<String> applyPromoAsync(String raw) async {
+    final first = applyPromo(raw);
+    if (!first.startsWith('Promo code not found') || !kFirebaseConfigured) return first;
+    final code = normalizePromoCode(raw);
+    try {
+      final doc = await FirebaseFirestore.instance.collection('promo_codes').doc(code).get();
+      if (!doc.exists || doc.data() == null) {
+        promoSyncError = 'No promo_codes/$code document in Firestore. In Admin, toggle the promo off/on or create it again and check the saved message.';
+        notifyListeners();
+        return 'Promo code not found. $promoSyncError Active codes live: $activePromoCount.';
+      }
+      final promo = PromoCode.fromMap(doc.id, doc.data()!);
+      promoCodes = <PromoCode>[promo, ...promoCodes.where((p)=>normalizePromoCode(p.code)!=code)];
+      promoCodesFromFirestore = true; promoSyncError = null; notifyListeners();
+      if (!promo.isActive) return '${promo.code} exists but is disabled in Admin.';
+      return applyPromo(raw);
+    } catch (e) {
+      promoSyncError = '$e';
+      notifyListeners();
+      return 'Promo lookup failed. Publish firestore.rules in groceriesapps. $e';
+    }
   }
   String applyPromo(String raw) {
     final code = normalizePromoCode(raw);
@@ -1155,10 +1181,10 @@ class CustomerStore extends ChangeNotifier {
       // notifications, approved reviews). A disabled Admin item
       // leaves the query result and disappears here immediately;
       // a newly created active item appears without restart.
-      _subs.add(db.collection('promo_codes').where('isActive', isEqualTo: true).snapshots().listen((snap) {
+      _subs.add(db.collection('promo_codes').snapshots().listen((snap) {
         promoCodes = snap.docs.map((d) => PromoCode.fromMap(d.id, d.data())).where((p) => p.isActive).toList()
           ..sort((x, y) => x.code.compareTo(y.code));
-        promoCodesFromFirestore = true;
+        promoCodesFromFirestore = true; promoSyncError = null;
         final applied = appliedPromo;
         if (applied != null) {
           final match = promoCodes.where((p) => normalizePromoCode(p.code) == normalizePromoCode(applied.code)).toList();
@@ -1168,7 +1194,7 @@ class CustomerStore extends ChangeNotifier {
       }, onError: (Object error) {
         promoCodes = <PromoCode>[];
         appliedPromo = null;
-        lastError = 'Promo codes could not sync from Admin. Publish the updated firestore.rules in groceriesapps, then reopen Customer. $error';
+        promoSyncError = '$error'; lastError = 'Promo codes could not sync from Admin. Publish the updated firestore.rules in groceriesapps, then reopen Customer. $error';
         notifyListeners();
       }));
       _subs.add(db.collection('notifications').where('isActive', isEqualTo: true).snapshots().listen((snap) {

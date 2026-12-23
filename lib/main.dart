@@ -1724,9 +1724,10 @@ class _CustomerShellState extends State<CustomerShell> {
     return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
       const Row(children: <Widget>[Icon(Icons.card_giftcard, color: kGold), SizedBox(width: 8), Text('Promo code & gift card', style: TextStyle(fontWeight: FontWeight.w900, color: kGreen, fontSize: 16))]),
       const SizedBox(height: 8),
-      Wrap(spacing: 8, runSpacing: 8, children: <Widget>[for (final promo in store.promoCodes.where((p) => p.isActive)) ActionChip(avatar: const Icon(Icons.local_offer, size: 16), label: Text('${normalizePromoCode(promo.code)} - ${promo.label}'), onPressed: () { _promoController.text = normalizePromoCode(promo.code); _snack(store.applyPromo(_promoController.text)); })]),
+      Wrap(spacing: 8, runSpacing: 8, children: <Widget>[for (final promo in store.promoCodes.where((p) => p.isActive)) ActionChip(avatar: const Icon(Icons.local_offer, size: 16), label: Text('${normalizePromoCode(promo.code)} - ${promo.label}'), onPressed: () async { _promoController.text = normalizePromoCode(promo.code); _snack(await store.applyPromoAsync(_promoController.text)); })]),
+      Text(store.promoDiagnostic, style: TextStyle(color: store.promoSyncError == null ? kMuted : Colors.red, fontSize: 12, fontWeight: FontWeight.w700)),
       const Text('Tap an active code to fill and apply it exactly. Spaces and small letters are OK.', style: TextStyle(color: kMuted, fontSize: 12)),
-      Row(children: <Widget>[Expanded(child: TextField(controller: _promoController, decoration: const InputDecoration(labelText: 'Promo code', hintText: 'e.g. KICKSTART101'))), const SizedBox(width: 8), FilledButton(onPressed: () => _snack(store.applyPromo(_promoController.text)), child: const Text('Apply'))]),
+      Row(children: <Widget>[Expanded(child: TextField(controller: _promoController, decoration: const InputDecoration(labelText: 'Promo code', hintText: 'e.g. KICKSTART101'))), const SizedBox(width: 8), FilledButton(onPressed: () async => _snack(await store.applyPromoAsync(_promoController.text)), child: const Text('Apply'))]),
       if (store.appliedPromo != null) TextButton(onPressed: store.removePromo, child: Text('Remove ${store.appliedPromo!.code} (-${money(store.promoDiscount)})')),
       const Divider(),
       if (store.giftCards.isEmpty) const Text('No gift cards yet. Buy or claim in Profile.', style: TextStyle(color: kMuted))
