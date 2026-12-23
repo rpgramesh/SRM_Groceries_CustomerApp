@@ -79,8 +79,21 @@ class CustomerStore extends ChangeNotifier {
       settingsByBranch[selectedBranchId] ??
       StoreSettings.forBranch(selectedBranchId);
 
+  /// Live offers only. Pricing, cart savings and barcode scan use
+  /// this list, so a scheduled offer never discounts early.
   List<Offer> get visibleOffers =>
       offers.where((offer) => offer.activeAt(selectedBranchId)).toList();
+
+  /// Home display: live offers first, then scheduled offers with a
+  /// Starts-in countdown. Scheduled offers cannot be added yet.
+  List<Offer> get displayOffers {
+    final live = visibleOffers;
+    final scheduled = offers
+        .where((offer) => offer.scheduledAt(selectedBranchId))
+        .toList()
+      ..sort((a, b) => a.startsAt!.compareTo(b.startsAt!));
+    return <Offer>[...live, ...scheduled];
+  }
 
   /// Best live offer price for a product at the selected branch.
   /// Offer price/discount comes from Admin-selected offer products;

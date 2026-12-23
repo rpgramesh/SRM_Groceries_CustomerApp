@@ -12,6 +12,7 @@ import 'barcode_scan_page.dart';
 import 'barcode_widget.dart';
 import 'firebase_options.dart';
 import 'models.dart';
+import 'offer_countdown.dart';
 import 'payment_config.dart';
 import 'product_thumb.dart';
 import 'sign_in_page.dart';
@@ -998,13 +999,13 @@ class _CustomerShellState extends State<CustomerShell> {
                   })),
           _productStrip(labels.recentlyViewed, store.recentlyViewedProducts),
         ],
-        if (store.visibleOffers.isNotEmpty) ...<Widget>[
+        if (store.displayOffers.isNotEmpty) ...<Widget>[
           SectionTitle(title: labels.offers),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Column(
               children: <Widget>[
-                for (final offer in store.visibleOffers)
+                for (final offer in store.displayOffers)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: _offerCard(offer),
@@ -1048,6 +1049,7 @@ class _CustomerShellState extends State<CustomerShell> {
   Widget _offerCard(Offer offer) {
     final products = _offerProducts(offer);
     final first = products.isEmpty ? null : products.first;
+    final scheduled = offer.scheduledAt(store.selectedBranchId);
     final priceText = _offerPriceText(offer, first);
     final productNames = products.isNotEmpty
         ? products.map((product) => product.name).join(', ')
@@ -1145,6 +1147,13 @@ class _CustomerShellState extends State<CustomerShell> {
                       ),
                     ],
                     const SizedBox(height: 6),
+                    OfferCountdown(
+                      offer: offer,
+                      onBoundary: () {
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                    const SizedBox(height: 6),
                     Wrap(
                       spacing: 8,
                       runSpacing: 6,
@@ -1156,7 +1165,13 @@ class _CustomerShellState extends State<CustomerShell> {
                               ? 'View products'
                               : 'View product'),
                         ),
-                        if (first != null &&
+                        if (scheduled)
+                          const FilledButton.icon(
+                            onPressed: null,
+                            icon: Icon(Icons.schedule, size: 16),
+                            label: Text('Starts soon'),
+                          )
+                        else if (first != null &&
                             !first.soldOutAt(store.selectedBranchId))
                           FilledButton.icon(
                             onPressed: () {
@@ -1215,6 +1230,11 @@ class _CustomerShellState extends State<CustomerShell> {
                 const SizedBox(height: 4),
                 Text(offer.detail, style: const TextStyle(color: kMuted)),
               ],
+              const SizedBox(height: 8),
+              OfferCountdown(
+                offer: offer,
+                onBoundary: () => setSheetState(() {}),
+              ),
               const SizedBox(height: 12),
               ConstrainedBox(
                 constraints: BoxConstraints(
@@ -1240,7 +1260,15 @@ class _CustomerShellState extends State<CustomerShell> {
                           '${priceText.isEmpty ? '\\n${money(product.price)}' : '\\n$priceText'}',
                         ),
                         isThreeLine: true,
-                        trailing: product.soldOutAt(store.selectedBranchId)
+                        trailing: offer.scheduledAt(store.selectedBranchId)
+                            ? const Text(
+                                'Starts soon',
+                                style: TextStyle(
+                                  color: kGreen,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              )
+                            : product.soldOutAt(store.selectedBranchId)
                             ? const Text(
                                 'Sold out',
                                 style: TextStyle(
