@@ -447,14 +447,21 @@ class CustomerStore extends ChangeNotifier {
     return 'KF${clean.length >= 6 ? clean.substring(0,6) : clean}';
   }
   String applyPromo(String raw) {
-    final code = raw.trim().toUpperCase();
-    for (final promo in promoCodes) {
-      if (promo.code.toUpperCase() == code) {
-        if (!promo.validFor(cartTotal, selectedBranchId)) return 'Promo not valid for this cart/branch or expired.';
-        appliedPromo = promo; notifyListeners(); return 'Promo applied: ${promo.title}';
+    final code = normalizePromoCode(raw);
+    if (code.isEmpty) return 'Enter a promo code, or tap an active code above.';
+    for (final promo in promoCodes.where((p) => p.isActive)) {
+      if (normalizePromoCode(promo.code) == code || normalizePromoCode(promo.title) == code) {
+        if (cartTotal < promo.minimumSpend) return '${promo.code} needs minimum spend ${money(promo.minimumSpend)}. Cart is ${money(cartTotal)}.';
+        if (!(promo.branchId == 'both' || promo.branchId == selectedBranchId)) return '${promo.code} is not valid for this branch.';
+        if (!promo.validFor(cartTotal, selectedBranchId)) return '${promo.code} is expired or fully used.';
+        appliedPromo = promo; notifyListeners(); return 'Promo applied: ${promo.code} - ${promo.label}';
       }
     }
-    return 'Promo code not found.';
+    final active = promoCodes.where((p) => p.isActive).map((p) => normalizePromoCode(p.code)).toList();
+    if (active.isEmpty) return 'Promo code not found. No active promo codes are live yet.';
+    final similar = active.where((c) => c.endsWith(code) || code.endsWith(c) || (code.length >= 3 && c.contains(code.substring(code.length - 3)))).toList();
+    final hint = similar.isNotEmpty ? ' Did you mean ${similar.first}?' : '';
+    return 'Promo code not found.$hint Active codes: ${active.join(', ')}. Tap a code chip to fill it exactly.';
   }
   void removePromo(){appliedPromo=null;notifyListeners();}
   String applyGiftCard(GiftCard card){ if(!card.usable) return 'Gift card has no balance or is disabled.'; appliedGiftCard=card; notifyListeners(); return 'Gift card applied: ${money(card.balance)} balance.'; }
@@ -1154,7 +1161,7 @@ class CustomerStore extends ChangeNotifier {
         promoCodesFromFirestore = true;
         final applied = appliedPromo;
         if (applied != null) {
-          final match = promoCodes.where((p) => p.code.toUpperCase() == applied.code.toUpperCase()).toList();
+          final match = promoCodes.where((p) => normalizePromoCode(p.code) == normalizePromoCode(applied.code)).toList();
           appliedPromo = match.isEmpty ? null : match.first;
         }
         notifyListeners();
