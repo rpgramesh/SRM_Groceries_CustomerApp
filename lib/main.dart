@@ -1,8 +1,6 @@
 // Kisaan Foods Customer app (separate app, package com.kisaanfoods.customer).
 // Run: flutter run -d chrome --web-port 7360
 
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -63,39 +61,12 @@ class _CustomerShellState extends State<CustomerShell> {
   String category = 'All';
   final SpeechToText _speech = SpeechToText();
   bool _listening = false;
-  final PageController _offerPageController =
-      PageController(viewportFraction: 0.94);
-  Timer? _offerAutoTimer;
-  int _offerPage = 0;
-  bool _offerInteracting = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _offerAutoTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      final offers = store.displayOffers;
-      if (!mounted ||
-          tab != 0 ||
-          _offerInteracting ||
-          offers.length < 2 ||
-          !_offerPageController.hasClients) {
-        return;
-      }
-      final next = (_offerPage + 1) % offers.length;
-      _offerPageController.animateToPage(
-        next,
-        duration: const Duration(milliseconds: 450),
-        curve: Curves.easeOutCubic,
-      );
-    });
-  }
 
   AppLabels get labels => store.labels;
 
   @override
   void dispose() {
-    _offerAutoTimer?.cancel();
-    _offerPageController.dispose();
     _speech.stop();
     _searchController.dispose();
     store.dispose();
@@ -1041,7 +1012,7 @@ class _CustomerShellState extends State<CustomerShell> {
         ],
         if (store.displayOffers.isNotEmpty) ...<Widget>[
           SectionTitle(title: labels.offers),
-          _offersCarousel(store.displayOffers),
+          _offersGrid(store.displayOffers),
         ],
         SectionTitle(
           title: category == 'Favourites'
@@ -1061,114 +1032,27 @@ class _CustomerShellState extends State<CustomerShell> {
   }
 
 
-  void _goToOfferPage(int page, int count) {
-    if (count < 2 || !_offerPageController.hasClients) return;
-    _offerPageController.animateToPage(
-      page.clamp(0, count - 1),
-      duration: const Duration(milliseconds: 400),
-      curve: Curves.easeOutCubic,
-    );
-  }
-
-  Widget _offersCarousel(List<Offer> offers) {
-    final current = _offerPage.clamp(0, offers.length - 1);
-    return Column(
-      children: <Widget>[
-        SizedBox(
-          height: 118,
-          child: Stack(
-            children: <Widget>[
-              Listener(
-                onPointerDown: (_) => _offerInteracting = true,
-                onPointerUp: (_) => _offerInteracting = false,
-                onPointerCancel: (_) => _offerInteracting = false,
-                child: PageView.builder(
-                  controller: _offerPageController,
-                  padEnds: false,
-                  itemCount: offers.length,
-                  onPageChanged: (page) {
-                    if (mounted) setState(() => _offerPage = page);
-                  },
-                  itemBuilder: (context, index) => Padding(
-                    padding: EdgeInsets.fromLTRB(
-                        index == 0 ? 12 : 4, 0, 8, 0),
-                    child: _offerCard(offers[index]),
-                  ),
-                ),
-              ),
-              if (offers.length > 1) ...<Widget>[
-                Positioned(
-                  left: 4,
-                  top: 42,
-                  child: _offerArrow(
-                    icon: Icons.chevron_left,
-                    tooltip: 'Previous offer',
-                    onPressed: current == 0
-                        ? null
-                        : () => _goToOfferPage(current - 1, offers.length),
-                  ),
-                ),
-                Positioned(
-                  right: 4,
-                  top: 42,
-                  child: _offerArrow(
-                    icon: Icons.chevron_right,
-                    tooltip: 'Next offer',
-                    onPressed: current == offers.length - 1
-                        ? null
-                        : () => _goToOfferPage(current + 1, offers.length),
-                  ),
-                ),
-              ],
-            ],
+  /// Compact offer grid: at least three cards are visible in one row
+  /// on phone and desktop. Extra offers continue in rows below and
+  /// scroll with the Home page. No slideshow or auto-advance.
+  Widget _offersGrid(List<Offer> offers) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 1100 ? 4 : 3;
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 8,
+            mainAxisExtent: constraints.maxWidth < 430 ? 196 : 186,
           ),
-        ),
-        if (offers.length > 1)
-          Padding(
-            padding: const EdgeInsets.only(top: 5),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: <Widget>[
-                for (var i = 0; i < offers.length; i++)
-                  GestureDetector(
-                    onTap: () => _goToOfferPage(i, offers.length),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 220),
-                      width: i == current ? 18 : 7,
-                      height: 7,
-                      margin: const EdgeInsets.symmetric(horizontal: 3),
-                      decoration: BoxDecoration(
-                        color: i == current
-                            ? kGreen
-                            : kGreen.withValues(alpha: 0.25),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _offerArrow({
-    required IconData icon,
-    required String tooltip,
-    required VoidCallback? onPressed,
-  }) {
-    return Material(
-      color: Colors.white.withValues(alpha: 0.92),
-      shape: const CircleBorder(),
-      elevation: 2,
-      child: IconButton(
-        tooltip: tooltip,
-        onPressed: onPressed,
-        visualDensity: VisualDensity.compact,
-        constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-        padding: EdgeInsets.zero,
-        icon: Icon(icon, size: 22, color: kGreen),
-      ),
+          itemCount: offers.length,
+          itemBuilder: (context, index) => _offerCard(offers[index]),
+        );
+      },
     );
   }
 
@@ -1189,7 +1073,6 @@ class _CustomerShellState extends State<CustomerShell> {
   Widget _offerCard(Offer offer) {
     final products = _offerProducts(offer);
     final first = products.isEmpty ? null : products.first;
-    final scheduled = offer.scheduledAt(store.selectedBranchId);
     final priceText = _offerPriceText(offer, first);
     final productNames = products.isNotEmpty
         ? products.map((product) => product.name).join(', ')
@@ -1198,6 +1081,8 @@ class _CustomerShellState extends State<CustomerShell> {
     final useCustom = customUrl != null &&
         directImageUrlError(customUrl) == null &&
         !_failedOfferImageUrls.contains(customUrl);
+    final canAdd = first != null &&
+        !first.soldOutAt(store.selectedBranchId);
     return Card(
       margin: EdgeInsets.zero,
       color: const Color(0xFFF3E8C8),
@@ -1205,146 +1090,116 @@ class _CustomerShellState extends State<CustomerShell> {
         borderRadius: BorderRadius.circular(18),
         onTap: () => _openOffer(offer),
         child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Row(
+          padding: const EdgeInsets.all(7),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              // Custom image is a compact side image in the carousel;
-              // relevant product image/logo is the honest fallback.
-              ProductThumb(
-                product: first,
-                imageUrl: useCustom ? customUrl : null,
-                imageAsset: offer.imageAsset,
-                name: first?.name ?? offer.title,
-                category: first?.category,
-                size: 88,
+              Center(
+                child: ProductThumb(
+                  product: first,
+                  imageUrl: useCustom ? customUrl : null,
+                  imageAsset: offer.imageAsset,
+                  name: first?.name ?? offer.title,
+                  category: first?.category,
+                  size: 48,
+                ),
               ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Text(
-                            offer.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              height: 1.05,
-                              fontWeight: FontWeight.w900,
-                              color: kGreen,
-                            ),
-                          ),
-                        ),
-                        if (priceText.isNotEmpty) ...<Widget>[
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              priceText,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.right,
-                              style: const TextStyle(
-                                color: Color(0xFFB3261E),
-                                fontSize: 14,
-                                height: 1.05,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    if (productNames.isNotEmpty) ...<Widget>[
-                      const SizedBox(height: 2),
-                      Text(
-                        productNames,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: kGreen,
+              const SizedBox(height: 4),
+              Text(
+                offer.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  height: 1.05,
+                  fontWeight: FontWeight.w900,
+                  color: kGreen,
+                ),
+              ),
+              if (productNames.isNotEmpty)
+                Text(
+                  productNames,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: kGreen,
+                    fontSize: 10.5,
+                    height: 1.05,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              if (priceText.isNotEmpty)
+                Text(
+                  priceText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Color(0xFFB3261E),
+                    fontSize: 13,
+                    height: 1.05,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              const SizedBox(height: 4),
+              OfferCountdown(
+                offer: offer,
+                compact: true,
+                onBoundary: () {
+                  if (mounted) setState(() {});
+                },
+              ),
+              const Spacer(),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => _openOffer(offer),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 30),
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        visualDensity: VisualDensity.compact,
+                        textStyle: const TextStyle(
                           fontSize: 11.5,
-                          height: 1.05,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w900,
                         ),
                       ),
-                    ],
-                    const SizedBox(height: 4),
-                    OfferCountdown(
-                      offer: offer,
-                      compact: true,
-                      onBoundary: () {
-                        if (mounted) setState(() {});
-                      },
+                      child: const Text('View',
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
                     ),
-                    const SizedBox(height: 5),
-                    Row(
-                      children: <Widget>[
-                        Flexible(
-                          child: OutlinedButton.icon(
-                          onPressed: () => _openOffer(offer),
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(0, 30),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 9, vertical: 0),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          icon: const Icon(Icons.visibility_outlined,
-                              size: 15),
-                          label: Text(
-                            products.length > 1
-                                ? 'View products'
-                                : 'View product',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          ),
-                        ),
-                        const SizedBox(width: 7),
-                        if (scheduled)
-                          Flexible(
-                            child: FilledButton.icon(
-                            onPressed: null,
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size(0, 30),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 9, vertical: 0),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            icon: const Icon(Icons.schedule, size: 15),
-                            label: const Text('Starts soon',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis),
-                            ),
-                          )
-                        else if (first != null &&
-                            !first.soldOutAt(store.selectedBranchId))
-                          Flexible(
-                            child: FilledButton.icon(
-                            onPressed: () {
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: canAdd
+                          ? () {
                               store.addToCart(first);
-                              _snack('Added ${first.name} to ${labels.cart}.');
-                            },
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size(0, 30),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 9, vertical: 0),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            icon: const Icon(Icons.add_shopping_cart,
-                                size: 15),
-                            label: const Text('Add to cart',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis),
-                            ),
-                          ),
-                      ],
+                              _snack(
+                                  'Added ${first.name} to ${labels.cart}.');
+                            }
+                          : null,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 30),
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        visualDensity: VisualDensity.compact,
+                        textStyle: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      child: Text(
+                        first != null &&
+                                first.soldOutAt(store.selectedBranchId)
+                            ? 'Sold out'
+                            : 'Add',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -1418,15 +1273,7 @@ class _CustomerShellState extends State<CustomerShell> {
                           '${priceText.isEmpty ? '\\n${money(product.price)}' : '\\n$priceText'}',
                         ),
                         isThreeLine: true,
-                        trailing: offer.scheduledAt(store.selectedBranchId)
-                            ? const Text(
-                                'Starts soon',
-                                style: TextStyle(
-                                  color: kGreen,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              )
-                            : product.soldOutAt(store.selectedBranchId)
+                        trailing: product.soldOutAt(store.selectedBranchId)
                             ? const Text(
                                 'Sold out',
                                 style: TextStyle(

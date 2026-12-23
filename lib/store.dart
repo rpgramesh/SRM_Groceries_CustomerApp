@@ -84,16 +84,9 @@ class CustomerStore extends ChangeNotifier {
   List<Offer> get visibleOffers =>
       offers.where((offer) => offer.activeAt(selectedBranchId)).toList();
 
-  /// Home display: live offers first, then scheduled offers with a
-  /// Starts-in countdown. Scheduled offers cannot be added yet.
-  List<Offer> get displayOffers {
-    final live = visibleOffers;
-    final scheduled = offers
-        .where((offer) => offer.scheduledAt(selectedBranchId))
-        .toList()
-      ..sort((a, b) => a.startsAt!.compareTo(b.startsAt!));
-    return <Offer>[...live, ...scheduled];
-  }
+  /// Home display: live offers only. Future offers stay hidden
+  /// until they start, so no start time is shown to customers.
+  List<Offer> get displayOffers => visibleOffers;
 
   /// Best live offer price for a product at the selected branch.
   /// Offer price/discount comes from Admin-selected offer products;
