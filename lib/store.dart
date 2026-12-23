@@ -28,6 +28,7 @@ class CustomerStore extends ChangeNotifier {
     _loadLocalOrders();
     _loadLocalLoyalty();
     _loadSmartPrefs();
+    _restoreGuestMode();
     if (kFirebaseConfigured) {
       _startFirestore();
     }
@@ -548,13 +549,39 @@ class CustomerStore extends ChangeNotifier {
   /// order pay-at-counter; loyalty and saved cards need sign-in.
   bool guestMode = false;
 
+  /// True until Firebase Auth reports the restored web session.
+  /// Profile/account UI shows restoring instead of flashing guest /
+  /// sign-in after hot restart or refresh.
+  bool authRestoring = kFirebaseConfigured;
+  bool _disposed = false;
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
   /// google | facebook | email | guest | sample
   String authProviderLabel = 'guest';
 
   void continueAsGuest() {
     guestMode = true;
+    authRestoring = false;
     authProviderLabel = kFirebaseConfigured ? 'guest' : 'sample';
+    SharedPreferences.getInstance()
+        .then((prefs) => prefs.setBool('kisaan_guest_mode', true))
+        .catchError((Object _) => false);
     notifyListeners();
+  }
+
+  Future<void> _restoreGuestMode() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool('kisaan_guest_mode') == true && user == null) {
+        guestMode = true;
+        authProviderLabel = kFirebaseConfigured ? 'guest' : 'sample';
+        notifyListeners();
+      }
+    } catch (_) {}
   }
 
   final List<StreamSubscription<dynamic>> _subs =
@@ -1052,7 +1079,12 @@ class CustomerStore extends ChangeNotifier {
 
   Future<void> signOut() async {
     guestMode = false;
+    authRestoring = false;
     authProviderLabel = 'guest';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('kisaan_guest_mode');
+    } catch (_) {}
     if (kFirebaseConfigured) {
       try {
         if (!kIsWeb) await GoogleSignIn().signOut();
@@ -1100,7 +1132,19 @@ class CustomerStore extends ChangeNotifier {
       final db = FirebaseFirestore.instance;
       _subs.add(
         FirebaseAuth.instance.authStateChanges().listen((authUser) {
+          authRestoring = false;
           if (authUser != null) {
+            guestMode = false;
+            final providers = authUser.providerData
+                .map((info) => info.providerId)
+                .toList();
+            authProviderLabel = providers.contains('google.com')
+                ? 'google'
+                : providers.contains('facebook.com')
+                    ? 'facebook'
+                    : providers.contains('password')
+                        ? 'email'
+                        : authProviderLabel;
             _startCustomerOrders();
             _startFirebaseLoyalty();
             _startParityForUser();
@@ -1108,6 +1152,10 @@ class CustomerStore extends ChangeNotifier {
           } else {
             _stopUserStreams();
           }
+          notifyListeners();
+        }, onError: (Object error) {
+          authRestoring = false;
+          lastError = 'Session restore failed: $error';
           notifyListeners();
         }),
       );
@@ -1447,6 +1495,7 @@ class CustomerStore extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _ordersSub?.cancel();
     for (final sub in _subs) {
       sub.cancel();
@@ -1463,6 +1512,9 @@ Future<void> initFirebaseIfConfigured() async {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
+    if (kIsWeb) {
+      await FirebaseAuth.instance.setPersistence(Persistence.LOCAL);
+    }
   } catch (_) {
     // App continues in sample/local mode; fix config and restart.
   }

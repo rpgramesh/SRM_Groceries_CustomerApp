@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import 'account_avatar.dart';
@@ -141,7 +142,23 @@ class _CustomerShellState extends State<CustomerShell> {
     }).toList();
   }
 
-  void goTo(int index) => setState(() => tab = index);
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((prefs) {
+      final saved = prefs.getInt('kisaan_customer_tab') ?? 0;
+      if (mounted && saved >= 0 && saved <= 4 && saved != tab) {
+        setState(() => tab = saved);
+      }
+    }, onError: (Object _) {});
+  }
+
+  void goTo(int index) {
+    setState(() => tab = index);
+    SharedPreferences.getInstance()
+        .then((prefs) => prefs.setInt('kisaan_customer_tab', index))
+        .catchError((Object _) => false);
+  }
 
   @override
   Widget build(BuildContext context) {
