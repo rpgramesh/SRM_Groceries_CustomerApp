@@ -22,6 +22,24 @@ import 'wallet_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Flutter Web debug can turn a normal layout/image error into a
+  // LegacyJavaScriptObject / DiagnosticsNode scheduler exception while
+  // building the default red error widget. A plain bounded fallback
+  // keeps the app usable and lets the real error stay in the console.
+  ErrorWidget.builder = (details) => const Material(
+        color: Color(0xFFF3E8C8),
+        child: SizedBox(
+          height: 48,
+          child: Center(
+            child: Text(
+              'This section could not display. Please refresh.',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: kGreen, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+      );
   await initFirebaseIfConfigured();
   runApp(const KisaanCustomerApp());
 }
