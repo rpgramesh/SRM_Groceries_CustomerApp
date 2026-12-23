@@ -47,6 +47,7 @@ class CustomerShell extends StatefulWidget {
 }
 
 class _CustomerShellState extends State<CustomerShell> {
+  final Set<String> _failedOfferImageUrls = <String>{};
   final CustomerStore store = CustomerStore();
   int tab = 0;
   final TextEditingController _searchController = TextEditingController();
@@ -1063,22 +1064,44 @@ class _CustomerShellState extends State<CustomerShell> {
             children: <Widget>[
               // Admin custom offer image has priority; product image
               // is only the fallback if the custom link cannot load.
-              if (offer.effectiveCustomImageUrl != null) ...<Widget>[
-                OfferImage(offer: offer, product: first, height: 120),
+              if (offer.effectiveCustomImageUrl != null &&
+                  directImageUrlError(offer.effectiveCustomImageUrl!) ==
+                      null &&
+                  !_failedOfferImageUrls
+                      .contains(offer.effectiveCustomImageUrl)) ...<Widget>[
+                OfferImage(
+                  offer: offer,
+                  product: first,
+                  height: 132,
+                  onStatus: (url, loaded) {
+                    if (!loaded &&
+                        mounted &&
+                        !_failedOfferImageUrls.contains(url)) {
+                      setState(() => _failedOfferImageUrls.add(url));
+                    }
+                  },
+                ),
                 const SizedBox(height: 10),
               ],
               Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              ProductThumb(
-                product: first,
-                imageUrl: offer.effectiveCustomImageUrl,
-                imageAsset: offer.imageAsset,
-                name: first?.name ?? offer.title,
-                category: first?.category,
-                size: 64,
-              ),
-              const SizedBox(width: 10),
+              // Compact product thumb only when no custom banner;
+              // never duplicate the banner image below it.
+              if (offer.effectiveCustomImageUrl == null ||
+                  directImageUrlError(offer.effectiveCustomImageUrl!) !=
+                      null ||
+                  _failedOfferImageUrls
+                      .contains(offer.effectiveCustomImageUrl)) ...<Widget>[
+                ProductThumb(
+                  product: first,
+                  imageAsset: offer.imageAsset,
+                  name: first?.name ?? offer.title,
+                  category: first?.category,
+                  size: 64,
+                ),
+                const SizedBox(width: 10),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
