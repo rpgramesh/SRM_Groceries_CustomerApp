@@ -291,8 +291,8 @@ class _CustomerShellState extends State<CustomerShell> {
             title: Text('Switch to ${target.name}?'),
             content: Text(
               'Your cart has ${store.cartCount} item(s) for '
-              '${store.branch.name} pickup. Switching branch will clear '
-              'the cart so your order goes to the correct branch.',
+              '${store.branch.name} pickup. It will be saved for '
+              '${store.branch.name}; ${target.name} has its own cart.',
             ),
             actions: <Widget>[
               TextButton(
@@ -301,7 +301,7 @@ class _CustomerShellState extends State<CustomerShell> {
               ),
               FilledButton(
                 onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('Clear cart and switch'),
+                child: const Text('Save cart and switch'),
               ),
             ],
           );

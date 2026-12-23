@@ -24,7 +24,7 @@ class CustomerStore extends ChangeNotifier {
       products = sampleProducts();
       offers = sampleOffers();
     }
-    _loadSelectedBranch();
+    _restoreBranchAndCart();
     _loadLocalOrders();
     _loadLocalLoyalty();
     _loadSmartPrefs();
@@ -133,14 +133,18 @@ class CustomerStore extends ChangeNotifier {
     return titles.toList();
   }
 
-  /// Switch pickup branch. The caller confirms first when the cart has
-  /// items; switching always clears the cart so an order can never be
-  /// silently sent to the wrong branch.
+  /// Switch pickup branch. Each branch keeps its own saved cart on
+  /// this device, so switching never mixes a Cobblebank order with a
+  /// Delahey order and switching back restores that branch's items.
   Future<void> setBranch(String branchId) async {
-    if (branchId == selectedBranchId) return;
-    selectedBranchId = branchById(branchId).id;
+    final nextBranchId = branchById(branchId).id;
+    if (nextBranchId == selectedBranchId) return;
+    await _saveCart();
+    selectedBranchId = nextBranchId;
     cart.clear();
     selectedRedeemPoints = 0;
+    appliedPromo = null;
+    appliedGiftCard = null;
     notifyListeners();
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -148,21 +152,199 @@ class CustomerStore extends ChangeNotifier {
     } catch (_) {
       // Branch choice still applies for this session.
     }
+    await _loadCartForCurrentOwner();
   }
 
-  Future<void> _loadSelectedBranch() async {
+  Future<void> _restoreBranchAndCart() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString('kisaan_selected_branch');
       if (saved != null && kAllBranchIds.contains(saved)) {
         selectedBranchId = saved;
-        notifyListeners();
       }
     } catch (_) {
       // Keep the Cobblebank default.
     }
+    // Firebase may already have restored the signed-in customer.
+    // The auth listener also activates the uid cart (merging any
+    // guest cart) when the session arrives after this load.
+    final currentUser = user;
+    if (currentUser != null) {
+      await _activateCartOwner(currentUser.uid, mergeGuestCart: true);
+    } else {
+      await _loadCartForCurrentOwner();
+    }
+    notifyListeners();
   }
+
   final Map<String, int> cart = <String, int>{};
+
+  /// Cart persistence is scoped to both the customer and pickup
+  /// branch: guest carts merge into the signed-in customer's cart,
+  /// while Cobblebank and Delahey carts stay separate. Quantities
+  /// and product ids are stored; prices are recalculated from the
+  /// live product/offer data after restore, so an active Admin
+  /// offer price applies again and an ended offer cannot leave a
+  /// stale discount in the cart.
+  String _cartOwnerId = 'guest';
+  int _cartLoadGeneration = 0;
+  String? _loadedCartKey;
+  bool _signingOut = false;
+
+  String _cartKey(String ownerId, String branchId) {
+    final safeOwner = ownerId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    return 'kisaan_cart_v1_${safeOwner}_$branchId';
+  }
+
+  Future<void> _saveCart() async {
+    final ownerId = _cartOwnerId;
+    final branchId = selectedBranchId;
+    final snapshot = Map<String, int>.from(cart);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = _cartKey(ownerId, branchId);
+      if (snapshot.isEmpty) {
+        await prefs.remove(key);
+      } else {
+        await prefs.setString(key, encodePersistedCart(snapshot));
+      }
+    } catch (_) {
+      // The in-memory cart still applies for this session.
+    }
+  }
+
+  void _persistCart() {
+    unawaited(_saveCart());
+  }
+
+  Future<Map<String, int>> _readSavedCart(
+      SharedPreferences prefs, String ownerId, String branchId) async {
+    return decodePersistedCart(
+        prefs.getString(_cartKey(ownerId, branchId)));
+  }
+
+  Future<void> _loadCartForCurrentOwner() async {
+    final ownerId = _cartOwnerId;
+    final branchId = selectedBranchId;
+    final loadKey = _cartKey(ownerId, branchId);
+    if (_loadedCartKey == loadKey) return;
+    final generation = ++_cartLoadGeneration;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = await _readSavedCart(prefs, ownerId, branchId);
+      if (ownerId != 'guest') {
+        // A guest cart saved for another branch merges when that
+        // branch is first opened after sign-in.
+        final guest = await _readSavedCart(prefs, 'guest', branchId);
+        guest.forEach((id, qty) {
+          saved[id] = (saved[id] ?? 0) + qty;
+        });
+        if (guest.isNotEmpty) {
+          await prefs.remove(_cartKey('guest', branchId));
+        }
+      }
+      if (generation != _cartLoadGeneration ||
+          ownerId != _cartOwnerId ||
+          branchId != selectedBranchId) {
+        return;
+      }
+      cart
+        ..clear()
+        ..addAll(saved);
+      _loadedCartKey = loadKey;
+      _reconcileCartWithProducts(save: true);
+      if (ownerId != 'guest') await _saveCart();
+      notifyListeners();
+    } catch (_) {
+      // Keep the current in-memory cart if local storage fails.
+    }
+  }
+
+  /// Move from the guest cart to a signed-in customer's cart.
+  /// Guest items are merged (quantities added) into the customer's
+  /// saved cart for the same branch, then the guest copy is removed
+  /// so the same items cannot merge twice on the next sign-in.
+  Future<void> _activateCartOwner(String ownerId,
+      {bool mergeGuestCart = false}) async {
+    if (_cartOwnerId == ownerId) {
+      await _loadCartForCurrentOwner();
+      return;
+    }
+    final previousOwnerId = _cartOwnerId;
+    final branchId = selectedBranchId;
+    final guestSnapshot = previousOwnerId == 'guest'
+        ? Map<String, int>.from(cart)
+        : <String, int>{};
+    await _saveCart();
+    _cartOwnerId = ownerId;
+    final generation = ++_cartLoadGeneration;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final merged = await _readSavedCart(prefs, ownerId, branchId);
+      if (mergeGuestCart && previousOwnerId == 'guest') {
+        final savedGuest = await _readSavedCart(prefs, 'guest', branchId);
+        final guestIds = <String>{
+          ...savedGuest.keys,
+          ...guestSnapshot.keys,
+        };
+        for (final id in guestIds) {
+          // guestSnapshot is the live copy of savedGuest once it has
+          // loaded; use the larger quantity instead of adding both
+          // copies of the same guest cart.
+          final savedQty = savedGuest[id] ?? 0;
+          final liveQty = guestSnapshot[id] ?? 0;
+          final qtyToMerge = savedQty > liveQty ? savedQty : liveQty;
+          merged[id] = (merged[id] ?? 0) + qtyToMerge;
+        }
+        await prefs.remove(_cartKey('guest', branchId));
+      }
+      if (generation != _cartLoadGeneration ||
+          ownerId != _cartOwnerId ||
+          branchId != selectedBranchId) {
+        return;
+      }
+      cart
+        ..clear()
+        ..addAll(merged);
+      _loadedCartKey = _cartKey(ownerId, branchId);
+      _reconcileCartWithProducts(save: false);
+      await _saveCart();
+      notifyListeners();
+    } catch (_) {
+      if (generation == _cartLoadGeneration && ownerId == _cartOwnerId) {
+        cart
+          ..clear()
+          ..addAll(guestSnapshot);
+        notifyListeners();
+      }
+    }
+  }
+
+  /// After products load, cap restored quantities at branch stock
+  /// and drop products that no longer exist or are unavailable at
+  /// this branch. An empty/transient product list never wipes a
+  /// restored cart before Firestore has delivered the catalog.
+  void _reconcileCartWithProducts({required bool save}) {
+    if (products.isEmpty || cart.isEmpty) return;
+    var changed = false;
+    for (final id in cart.keys.toList()) {
+      final product = productById(id);
+      if (product == null || !product.availableAt(selectedBranchId)) {
+        cart.remove(id);
+        changed = true;
+        continue;
+      }
+      final stock = product.stockAt(selectedBranchId);
+      if (stock <= 0) {
+        cart.remove(id);
+        changed = true;
+      } else if ((cart[id] ?? 0) > stock) {
+        cart[id] = stock;
+        changed = true;
+      }
+    }
+    if (changed && save) _persistCart();
+  }
   List<ShopOrder> orders = <ShopOrder>[];
 
   // ---- Smart features (v27) ----
@@ -725,6 +907,7 @@ class CustomerStore extends ChangeNotifier {
     final current = qtyInCart(product.id);
     if (current >= product.stockAt(selectedBranchId)) return;
     cart[product.id] = current + 1;
+    _persistCart();
     notifyListeners();
   }
 
@@ -735,6 +918,7 @@ class CustomerStore extends ChangeNotifier {
       final branchStock = product.stockAt(selectedBranchId);
       cart[product.id] = qty > branchStock ? branchStock : qty;
     }
+    _persistCart();
     notifyListeners();
   }
 
@@ -743,6 +927,7 @@ class CustomerStore extends ChangeNotifier {
     selectedRedeemPoints = 0;
     appliedPromo = null;
     appliedGiftCard = null;
+    _persistCart();
     notifyListeners();
   }
 
@@ -759,6 +944,7 @@ class CustomerStore extends ChangeNotifier {
         added++;
       }
     }
+    if (added > 0) _persistCart();
     notifyListeners();
     return added;
   }
@@ -1078,6 +1264,23 @@ class CustomerStore extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    _signingOut = true;
+    final signedInOwnerId = _cartOwnerId;
+    cart.clear();
+    selectedRedeemPoints = 0;
+    appliedPromo = null;
+    appliedGiftCard = null;
+    _cartOwnerId = 'guest';
+    _loadedCartKey = null;
+    _cartLoadGeneration++;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (signedInOwnerId != 'guest') {
+        for (final branchId in kAllBranchIds) {
+          await prefs.remove(_cartKey(signedInOwnerId, branchId));
+        }
+      }
+    } catch (_) {}
     guestMode = false;
     authRestoring = false;
     authProviderLabel = 'guest';
@@ -1101,6 +1304,8 @@ class CustomerStore extends ChangeNotifier {
     loyaltyAccount = null;
     loyaltyTransactions = <LoyaltyTransaction>[];
     await _loadLocalOrders();
+    await _loadCartForCurrentOwner();
+    _signingOut = false;
     notifyListeners();
   }
 
@@ -1135,6 +1340,8 @@ class CustomerStore extends ChangeNotifier {
           authRestoring = false;
           if (authUser != null) {
             guestMode = false;
+            unawaited(_activateCartOwner(authUser.uid,
+                mergeGuestCart: true));
             final providers = authUser.providerData
                 .map((info) => info.providerId)
                 .toList();
@@ -1151,6 +1358,14 @@ class CustomerStore extends ChangeNotifier {
             _loadCustomerSmartPrefs();
           } else {
             _stopUserStreams();
+            if (!_signingOut && _cartOwnerId != 'guest') {
+              // Session ended outside the sign-out button: do not
+              // leave the previous customer's cart visible as guest.
+              _cartOwnerId = 'guest';
+              _loadedCartKey = null;
+              cart.clear();
+              unawaited(_loadCartForCurrentOwner());
+            }
           }
           notifyListeners();
         }, onError: (Object error) {
@@ -1169,6 +1384,7 @@ class CustomerStore extends ChangeNotifier {
           catalogFromFirestore = true;
           catalogError = null;
           usingSampleData = products.any((product) => product.isSample);
+          _reconcileCartWithProducts(save: true);
           notifyListeners();
         }, onError: (Object error) {
           catalogLoading = false;
@@ -1501,6 +1717,42 @@ class CustomerStore extends ChangeNotifier {
       sub.cancel();
     }
     super.dispose();
+  }
+}
+
+/// Encode a cart as productId -> quantity JSON for local storage.
+/// Prices are deliberately not stored: restored items are priced
+/// from live product/offer data, including current offer prices.
+String encodePersistedCart(Map<String, int> cart) {
+  final clean = <String, int>{};
+  cart.forEach((id, qty) {
+    if (id.trim().isNotEmpty && qty > 0) {
+      clean[id] = qty > 999 ? 999 : qty;
+    }
+  });
+  return jsonEncode(clean);
+}
+
+/// Decode a locally saved cart. Corrupt or legacy values return an
+/// empty cart instead of crashing the restored session.
+Map<String, int> decodePersistedCart(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return <String, int>{};
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return <String, int>{};
+    final cart = <String, int>{};
+    decoded.forEach((key, value) {
+      final id = key.toString().trim();
+      final qty = value is num
+          ? value.toInt()
+          : int.tryParse(value.toString()) ?? 0;
+      if (id.isNotEmpty && qty > 0) {
+        cart[id] = qty > 999 ? 999 : qty;
+      }
+    });
+    return cart;
+  } catch (_) {
+    return <String, int>{};
   }
 }
 

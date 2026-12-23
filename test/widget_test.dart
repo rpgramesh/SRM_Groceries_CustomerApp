@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kisaan_foods_customer/models.dart';
 import 'package:kisaan_foods_customer/smart_features.dart';
+import 'package:kisaan_foods_customer/store.dart';
 
 void main() {
   test('sample money formatting', () {
@@ -305,5 +306,20 @@ void main() {
     expect(disabled.toMap()['isActive'], isFalse);
     expect(normalizePromoCode(' kickstart 101 '), 'KICKSTART101');
     expect(normalizePromoCode('Kisaan-10'), 'KISAAN10');
+  });
+
+  test('persisted cart restores quantities and ignores bad values', () {
+    final encoded = encodePersistedCart(<String, int>{
+      'atta': 2,
+      'honey': 1,
+      'empty': 0,
+    });
+    expect(decodePersistedCart(encoded), <String, int>{
+      'atta': 2,
+      'honey': 1,
+    });
+    expect(decodePersistedCart('not json'), isEmpty);
+    expect(decodePersistedCart('{"atta":"3","bad":0}'),
+        <String, int>{'atta': 3});
   });
 }
