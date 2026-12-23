@@ -1166,10 +1166,10 @@ class _CustomerShellState extends State<CustomerShell> {
                               : 'View product'),
                         ),
                         if (scheduled)
-                          const FilledButton.icon(
+                          FilledButton.icon(
                             onPressed: null,
-                            icon: Icon(Icons.schedule, size: 16),
-                            label: Text('Starts soon'),
+                            icon: const Icon(Icons.schedule, size: 16),
+                            label: const Text('Starts soon'),
                           )
                         else if (first != null &&
                             !first.soldOutAt(store.selectedBranchId))
