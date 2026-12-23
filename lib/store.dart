@@ -457,7 +457,7 @@ class CustomerStore extends ChangeNotifier {
     try {
       final doc = await FirebaseFirestore.instance.collection('promo_codes').doc(code).get();
       if (!doc.exists || doc.data() == null) {
-        promoSyncError = 'No promo_codes/$code document in Firestore. In Admin, toggle the promo off/on or create it again and check the saved message.';
+        promoSyncError = '$code is not published yet, so it cannot be applied. Store Admin: open Loyalty, tap Publish defaults to Customer (or toggle $code), then tap Apply again here.';
         notifyListeners();
         return 'Promo code not found. $promoSyncError Active codes live: $activePromoCount.';
       }
