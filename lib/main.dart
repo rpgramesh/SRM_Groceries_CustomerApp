@@ -213,6 +213,8 @@ class _CustomerShellState extends State<CustomerShell> {
                 ),
               if (kFirebaseConfigured && store.catalogError != null)
                 SampleBanner(text: store.catalogError!),
+              if (kFirebaseConfigured && store.lastError != null && store.lastError != store.catalogError)
+                SampleBanner(text: store.lastError!),
               if (kFirebaseConfigured && store.catalogIsEmptyInFirestore)
                 const SampleBanner(
                   text:

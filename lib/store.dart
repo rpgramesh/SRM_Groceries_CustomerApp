@@ -418,10 +418,17 @@ class CustomerStore extends ChangeNotifier {
 
   // ---- Parity v26: gift cards, promo, referral, notifications, reviews ----
   List<GiftCard> giftCards = <GiftCard>[];
-  List<PromoCode> promoCodes = <PromoCode>[
-    PromoCode(code:'KISAAN10',title:'10% off groceries',percentOff:10,minimumSpend:30),
-    PromoCode(code:'WELCOME5',title:'A\$5 off first pickup',amountOff:5,minimumSpend:25),
-  ];
+  // Firebase mode starts empty: Admin Firestore promo_codes is the
+  // only source of truth, so a disabled/new Admin promo syncs live
+  // and hardcoded defaults can never mask it. Defaults are sample
+  // mode only (no Firebase configured).
+  List<PromoCode> promoCodes = kFirebaseConfigured
+      ? <PromoCode>[]
+      : <PromoCode>[
+          PromoCode(code:'KISAAN10',title:'10% off groceries',percentOff:10,minimumSpend:30),
+          PromoCode(code:'WELCOME5',title:'A\$5 off first pickup',amountOff:5,minimumSpend:25),
+        ];
+  bool promoCodesFromFirestore = false;
   List<AppNotification> notifications = <AppNotification>[];
   List<ShopReview> reviews = <ShopReview>[];
   List<ReferralRecord> referrals = <ReferralRecord>[];
@@ -890,7 +897,7 @@ class CustomerStore extends ChangeNotifier {
     await _saveCustomerProfile(provider);
     await _loadCustomerSmartPrefs();
     _startCustomerOrders();
-    await _loadFirebaseLoyalty();
+    _startFirebaseLoyalty(); _startParityForUser();
     notifyListeners();
     return null;
   }
@@ -1024,6 +1031,7 @@ class CustomerStore extends ChangeNotifier {
     selectedRedeemPoints = 0;
     _ordersSub?.cancel();
     _ordersSub = null;
+    _stopUserStreams();
     ordersFromFirestore = false;
     loyaltyAccount = null;
     loyaltyTransactions = <LoyaltyTransaction>[];
@@ -1061,9 +1069,11 @@ class CustomerStore extends ChangeNotifier {
         FirebaseAuth.instance.authStateChanges().listen((authUser) {
           if (authUser != null) {
             _startCustomerOrders();
-            _loadFirebaseLoyalty();
-            _loadParityForUser();
+            _startFirebaseLoyalty();
+            _startParityForUser();
             _loadCustomerSmartPrefs();
+          } else {
+            _stopUserStreams();
           }
           notifyListeners();
         }),
@@ -1130,11 +1140,48 @@ class CustomerStore extends ChangeNotifier {
       );
       if (user != null) {
         _startCustomerOrders();
-        _loadFirebaseLoyalty();
+        _startFirebaseLoyalty();
+        _startParityForUser();
       }
-      _subs.add(db.collection('promo_codes').snapshots().listen((snap){ if(snap.docs.isNotEmpty) promoCodes=snap.docs.map((d)=>PromoCode.fromMap(d.id,d.data())).where((p)=>p.isActive).toList(); notifyListeners(); }, onError:(Object _){}));
-      _subs.add(db.collection('notifications').snapshots().listen((snap){ notifications=snap.docs.map((d)=>AppNotification.fromMap(d.id,d.data())).where((n)=>n.isActive).toList()..sort((a,b)=>b.createdAt.compareTo(a.createdAt)); notifyListeners(); }, onError:(Object _){}));
-      _subs.add(db.collection('reviews').snapshots().listen((snap){ reviews=snap.docs.map((d)=>ShopReview.fromMap(d.id,d.data())).where((r)=>r.status=='approved').toList()..sort((a,b)=>b.createdAt.compareTo(a.createdAt)); notifyListeners(); }, onError:(Object _){}));
+      // Rule-safe live queries: Firestore rules are not filters, so
+      // query only documents Customer may read (active promos /
+      // notifications, approved reviews). A disabled Admin item
+      // leaves the query result and disappears here immediately;
+      // a newly created active item appears without restart.
+      _subs.add(db.collection('promo_codes').where('isActive', isEqualTo: true).snapshots().listen((snap) {
+        promoCodes = snap.docs.map((d) => PromoCode.fromMap(d.id, d.data())).where((p) => p.isActive).toList()
+          ..sort((x, y) => x.code.compareTo(y.code));
+        promoCodesFromFirestore = true;
+        final applied = appliedPromo;
+        if (applied != null) {
+          final match = promoCodes.where((p) => p.code.toUpperCase() == applied.code.toUpperCase()).toList();
+          appliedPromo = match.isEmpty ? null : match.first;
+        }
+        notifyListeners();
+      }, onError: (Object error) {
+        promoCodes = <PromoCode>[];
+        appliedPromo = null;
+        lastError = 'Promo codes could not sync from Admin. Publish the updated firestore.rules in groceriesapps, then reopen Customer. $error';
+        notifyListeners();
+      }));
+      _subs.add(db.collection('notifications').where('isActive', isEqualTo: true).snapshots().listen((snap) {
+        notifications = snap.docs.map((d) => AppNotification.fromMap(d.id, d.data())).where((n) => n.isActive).toList()
+          ..sort((x, y) => y.createdAt.compareTo(x.createdAt));
+        notifyListeners();
+      }, onError: (Object error) {
+        notifications = <AppNotification>[];
+        lastError = 'Notifications could not sync from Admin. Publish the updated firestore.rules in groceriesapps. $error';
+        notifyListeners();
+      }));
+      _subs.add(db.collection('reviews').where('status', isEqualTo: 'approved').snapshots().listen((snap) {
+        reviews = snap.docs.map((d) => ShopReview.fromMap(d.id, d.data())).where((r) => r.status == 'approved').toList()
+          ..sort((x, y) => y.createdAt.compareTo(x.createdAt));
+        notifyListeners();
+      }, onError: (Object error) {
+        reviews = <ShopReview>[];
+        lastError = 'Reviews could not sync. Publish the updated firestore.rules in groceriesapps. $error';
+        notifyListeners();
+      }));
       _subs.add(
         db.collection('store_settings').snapshots().listen(
           (snapshot) {
@@ -1160,20 +1207,40 @@ class CustomerStore extends ChangeNotifier {
     }
   }
 
-  /// Load (or create with zero balance) this member's loyalty account
-  /// and history from Firestore. New members start at 0 points; points
-  /// are only added by Admin completing orders or adjusting.
-  Future<void> _loadFirebaseLoyalty() async {
+  StreamSubscription<dynamic>? _loyaltyAccountSub;
+  StreamSubscription<dynamic>? _loyaltyTxSub;
+  StreamSubscription<dynamic>? _giftCardsSub;
+  StreamSubscription<dynamic>? _referralsSub;
+  String? _userStreamsUid;
+
+  void _stopUserStreams() {
+    _loyaltyAccountSub?.cancel(); _loyaltyAccountSub = null;
+    _loyaltyTxSub?.cancel(); _loyaltyTxSub = null;
+    _giftCardsSub?.cancel(); _giftCardsSub = null;
+    _referralsSub?.cancel(); _referralsSub = null;
+    _userStreamsUid = null;
+    giftCards = <GiftCard>[];
+    referrals = <ReferralRecord>[];
+    appliedGiftCard = null;
+  }
+
+  /// Live loyalty account + history: Admin point adjustments and
+  /// earn/restore on completed/cancelled orders appear without
+  /// restarting Customer. Creates a zero account once if missing.
+  void _startFirebaseLoyalty() {
     final currentUser = user;
     if (!kFirebaseConfigured || currentUser == null) return;
-    try {
-      final db = FirebaseFirestore.instance;
-      final ref = db.collection('loyalty_accounts').doc(currentUser.uid);
-      final snapshot = await ref.get();
+    if (_userStreamsUid == currentUser.uid && _loyaltyAccountSub != null) return;
+    final db = FirebaseFirestore.instance;
+    final ref = db.collection('loyalty_accounts').doc(currentUser.uid);
+    _loyaltyAccountSub?.cancel();
+    var creating = false;
+    _loyaltyAccountSub = ref.snapshots().listen((snapshot) async {
       if (snapshot.exists && snapshot.data() != null) {
-        loyaltyAccount =
-            LoyaltyAccount.fromMap(currentUser.uid, snapshot.data()!);
-      } else {
+        loyaltyAccount = LoyaltyAccount.fromMap(currentUser.uid, snapshot.data()!);
+        notifyListeners();
+      } else if (!creating) {
+        creating = true;
         final suffix = currentUser.uid.length >= 4
             ? currentUser.uid.substring(0, 4).toUpperCase()
             : currentUser.uid.toUpperCase();
@@ -1184,34 +1251,69 @@ class CustomerStore extends ChangeNotifier {
           email: currentUser.email ?? '',
           homeBranchId: selectedBranchId,
         );
-        await ref.set(loyaltyAccount!.toMap());
+        try { await ref.set(loyaltyAccount!.toMap()); } catch (error) {
+          lastError = 'Loyalty account could not be created. Publish the updated firestore.rules in groceriesapps. $error';
+        }
+        notifyListeners();
       }
-      final txSnapshot = await db
-          .collection('loyalty_transactions')
-          .where('customerId', isEqualTo: currentUser.uid)
-          .get();
-      loyaltyTransactions = txSnapshot.docs
+    }, onError: (Object error) {
+      lastError = 'Loyalty could not sync from Admin. Publish the updated firestore.rules in groceriesapps. $error';
+      notifyListeners();
+    });
+    _loyaltyTxSub?.cancel();
+    _loyaltyTxSub = db.collection('loyalty_transactions')
+        .where('customerId', isEqualTo: currentUser.uid)
+        .snapshots().listen((snapshot) {
+      loyaltyTransactions = snapshot.docs
           .map((doc) => LoyaltyTransaction.fromMap(doc.id, doc.data()))
           .toList()
-        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        ..sort((x, y) => y.createdAt.compareTo(x.createdAt));
       notifyListeners();
-    } catch (error) {
-      lastError = 'Loyalty load failed: $error';
+    }, onError: (Object error) {
+      lastError = 'Loyalty history could not sync. $error';
       notifyListeners();
-    }
+    });
   }
 
-  Future<void> _loadParityForUser() async {
-    final u=user; if(!kFirebaseConfigured||u==null) return;
-    try{
-      final db=FirebaseFirestore.instance;
-      final g=await db.collection('gift_cards').where('ownerId',isEqualTo:u.uid).get();
-      giftCards=g.docs.map((d)=>GiftCard.fromMap(d.id,d.data())).toList();
-      final r=await db.collection('referrals').where('friendId',isEqualTo:u.uid).get();
-      referrals=r.docs.map((d)=>ReferralRecord.fromMap(d.id,d.data())).toList();
+  /// Live owned gift cards + referrals: Admin creating, disabling
+  /// or changing the balance of a claimed card, and approving a
+  /// referral, update Customer immediately. Unclaimed Admin cards
+  /// are claimed by code in Profile (rules: list is owner-only).
+  void _startParityForUser() {
+    final currentUser = user;
+    if (!kFirebaseConfigured || currentUser == null) return;
+    if (_userStreamsUid == currentUser.uid && _giftCardsSub != null) return;
+    _userStreamsUid = currentUser.uid;
+    final db = FirebaseFirestore.instance;
+    _giftCardsSub?.cancel();
+    _giftCardsSub = db.collection('gift_cards')
+        .where('ownerId', isEqualTo: currentUser.uid)
+        .snapshots().listen((snap) {
+      giftCards = snap.docs.map((d) => GiftCard.fromMap(d.id, d.data())).toList()
+        ..sort((x, y) => y.createdAt.compareTo(x.createdAt));
+      final applied = appliedGiftCard;
+      if (applied != null) {
+        final match = giftCards.where((card) => card.code == applied.code && card.usable).toList();
+        appliedGiftCard = match.isEmpty ? null : match.first;
+      }
       notifyListeners();
-    }catch(_){}
+    }, onError: (Object error) {
+      lastError = 'Gift cards could not sync from Admin. Publish the updated firestore.rules in groceriesapps. $error';
+      notifyListeners();
+    });
+    _referralsSub?.cancel();
+    _referralsSub = db.collection('referrals')
+        .where('friendId', isEqualTo: currentUser.uid)
+        .snapshots().listen((snap) {
+      referrals = snap.docs.map((d) => ReferralRecord.fromMap(d.id, d.data())).toList()
+        ..sort((x, y) => y.createdAt.compareTo(x.createdAt));
+      notifyListeners();
+    }, onError: (Object error) {
+      lastError = 'Referrals could not sync from Admin. Publish the updated firestore.rules in groceriesapps. $error';
+      notifyListeners();
+    });
   }
+
   Future<void> _loadLocalLoyalty() async {
     if (kFirebaseConfigured) return;
     try {
