@@ -59,10 +59,10 @@ class CustomerStore extends ChangeNotifier {
     for (final category in categories) {
       if (normalizeCategoryName(category.name) ==
           normalizeCategoryName(name)) {
-        return category.emoji;
+        return categoryIconEmoji(name, category.emoji);
       }
     }
-    return defaultCategoryEmoji(name);
+    return categoryIconEmoji(name);
   }
 
 
