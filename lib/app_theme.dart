@@ -213,17 +213,25 @@ class EmptyState extends StatelessWidget {
 /// (assets/images/kisaan_logo.png). Always shown uncropped with its
 /// original proportions and colours on a white card.
 class KisaanLogo extends StatelessWidget {
-  const KisaanLogo({super.key, this.compact = false, this.onDark = false});
+  const KisaanLogo({
+    super.key,
+    this.compact = false,
+    this.onDark = false,
+    this.heightOverride,
+    this.horizontalPaddingOverride,
+  });
 
   final bool compact;
   final bool onDark;
+  final double? heightOverride;
+  final double? horizontalPaddingOverride;
 
   @override
   Widget build(BuildContext context) {
-    final height = compact ? 38.0 : 72.0;
+    final height = heightOverride ?? (compact ? 38.0 : 72.0);
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: compact ? 8 : 14,
+        horizontal: horizontalPaddingOverride ?? (compact ? 8 : 14),
         vertical: compact ? 4 : 8,
       ),
       decoration: BoxDecoration(

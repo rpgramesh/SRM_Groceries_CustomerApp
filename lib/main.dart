@@ -458,6 +458,20 @@ class _CustomerShellState extends State<CustomerShell> {
         .catchError((Object _) => false);
   }
 
+  void _setHeaderSearch(String value, {bool navigateToShop = false}) {
+    final shouldNavigate =
+        navigateToShop && value.trim().isNotEmpty && tab != 1;
+    setState(() {
+      search = value;
+      if (shouldNavigate) tab = 1;
+    });
+    if (shouldNavigate) {
+      SharedPreferences.getInstance()
+          .then((prefs) => prefs.setInt('kisaan_customer_tab', 1))
+          .catchError((Object _) => false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -470,23 +484,36 @@ class _CustomerShellState extends State<CustomerShell> {
           _ordersPage(),
           _profilePage(),
         ];
+        final screenWidth = MediaQuery.sizeOf(context).width;
+        final compactHeader = screenWidth < 620;
         return Scaffold(
           appBar: AppBar(
-            toolbarHeight: 64,
-            titleSpacing: 12,
+            toolbarHeight: compactHeader ? 58 : 64,
+            titleSpacing: compactHeader ? 8 : 12,
             title: Row(
               children: <Widget>[
-                const KisaanLogo(compact: true, onDark: true),
-                const SizedBox(width: 10),
-                if (tab == 0 || tab == 1)
-                  Expanded(child: _headerSearchBox())
-                else
-                  const Spacer(),
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => goTo(0),
+                  child: KisaanLogo(
+                    compact: true,
+                    onDark: true,
+                    heightOverride: compactHeader ? 29 : 38,
+                    horizontalPaddingOverride: compactHeader ? 5 : 8,
+                  ),
+                ),
+                SizedBox(width: compactHeader ? 6 : 10),
+                Expanded(child: _headerSearchBox(compact: compactHeader)),
               ],
             ),
             actions: <Widget>[
               IconButton(
                 tooltip: labels.cart,
+                padding: EdgeInsets.zero,
+                constraints: BoxConstraints.tightFor(
+                  width: compactHeader ? 38 : 48,
+                  height: compactHeader ? 42 : 48,
+                ),
                 onPressed: () => goTo(2),
                 icon: Badge(
                   isLabelVisible: store.cartCount > 0,
@@ -495,7 +522,7 @@ class _CustomerShellState extends State<CustomerShell> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.only(right: 12),
+                padding: EdgeInsets.only(right: compactHeader ? 8 : 12),
                 child: InkWell(
                   customBorder: const CircleBorder(),
                   onTap: () => goTo(4),
@@ -506,7 +533,7 @@ class _CustomerShellState extends State<CustomerShell> {
                       initial: store.user?.displayName?.trim().isNotEmpty == true
                           ? store.user!.displayName!.trim()[0]
                           : 'G',
-                      radius: 17,
+                      radius: compactHeader ? 16 : 17,
                       backgroundColor: kGold,
                       foregroundColor: kGreen,
                     ),
@@ -721,19 +748,30 @@ class _CustomerShellState extends State<CustomerShell> {
     );
   }
 
-  Widget _headerSearchBox() {
+  Widget _headerSearchBox({required bool compact}) {
+    final iconButtonSize = compact ? 32.0 : 36.0;
     return SizedBox(
-      height: 42,
+      height: compact ? 40 : 42,
       child: TextField(
         controller: _searchController,
-        onChanged: (value) => setState(() => search = value),
+        onChanged: (value) =>
+            _setHeaderSearch(value, navigateToShop: tab != 1),
+        onSubmitted: (value) =>
+            _setHeaderSearch(value, navigateToShop: true),
         textInputAction: TextInputAction.search,
+        style: const TextStyle(fontSize: 14, color: kInk),
         decoration: InputDecoration(
-          hintText: labels.searchHint,
-          hintStyle: const TextStyle(fontSize: 13),
-          prefixIcon: const Icon(Icons.search, color: kGreen, size: 20),
-          prefixIconConstraints:
-              const BoxConstraints(minWidth: 36, minHeight: 36),
+          hintText: compact ? labels.searchShort : labels.searchHint,
+          hintStyle: const TextStyle(fontSize: 13, color: kMuted),
+          prefixIcon: Icon(
+            Icons.search,
+            color: kGreen,
+            size: compact ? 19 : 20,
+          ),
+          prefixIconConstraints: BoxConstraints(
+            minWidth: compact ? 30 : 36,
+            minHeight: 36,
+          ),
           suffixIcon: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
@@ -741,46 +779,54 @@ class _CustomerShellState extends State<CustomerShell> {
                 IconButton(
                   tooltip: 'Clear search',
                   padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints.tightFor(width: 36, height: 36),
+                  constraints: BoxConstraints.tightFor(
+                    width: iconButtonSize,
+                    height: iconButtonSize,
+                  ),
                   onPressed: () {
                     _searchController.clear();
-                    setState(() => search = '');
+                    _setHeaderSearch('');
                   },
-                  icon: const Icon(Icons.close, color: kMuted, size: 19),
+                  icon: const Icon(Icons.close, color: kMuted, size: 18),
                 ),
               IconButton(
                 tooltip: _listening ? 'Listening... tap to stop' : 'Voice search',
                 padding: EdgeInsets.zero,
-                constraints:
-                    const BoxConstraints.tightFor(width: 36, height: 36),
+                constraints: BoxConstraints.tightFor(
+                  width: iconButtonSize,
+                  height: iconButtonSize,
+                ),
                 onPressed: _toggleVoiceSearch,
                 icon: Icon(
                   _listening ? Icons.mic : Icons.mic_none,
                   color: _listening ? const Color(0xFFB3261E) : kGreen,
-                  size: 21,
+                  size: compact ? 20 : 21,
                 ),
               ),
               IconButton(
                 tooltip: 'Scan price',
                 padding: EdgeInsets.zero,
-                constraints:
-                    const BoxConstraints.tightFor(width: 36, height: 36),
+                constraints: BoxConstraints.tightFor(
+                  width: iconButtonSize,
+                  height: iconButtonSize,
+                ),
                 onPressed: _openBarcodeScan,
-                icon: const Icon(
+                icon: Icon(
                   Icons.qr_code_scanner,
                   color: kGreen,
-                  size: 21,
+                  size: compact ? 20 : 21,
                 ),
               ),
             ],
           ),
           suffixIconConstraints: BoxConstraints(
-            minWidth: search.isEmpty ? 72 : 108,
+            minWidth: iconButtonSize * (search.isEmpty ? 2 : 3),
             minHeight: 36,
           ),
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          contentPadding: EdgeInsets.symmetric(
+            horizontal: compact ? 0 : 4,
+            vertical: 8,
+          ),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(999),
             borderSide: BorderSide.none,
@@ -799,6 +845,7 @@ class _CustomerShellState extends State<CustomerShell> {
   }
 
   Future<void> _toggleVoiceSearch() async {
+    if (tab != 1) goTo(1);
     if (_listening) {
       await _speech.stop();
       if (mounted) setState(() => _listening = false);
@@ -836,6 +883,7 @@ class _CustomerShellState extends State<CustomerShell> {
               TextSelection.collapsed(offset: words.length);
           setState(() {
             search = words;
+            tab = 1;
             if (result.finalResult) _listening = false;
           });
         },

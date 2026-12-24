@@ -44,6 +44,7 @@ class AppLabels {
   String get orders => _get('orders');
   String get profile => _get('profile');
   String get searchHint => _get('searchHint');
+  String get searchShort => _get('searchShort');
   String get favourites => _get('favourites');
   String get recentlyViewed => _get('recentlyViewed');
   String get popular => _get('popular');
@@ -66,7 +67,7 @@ class AppLabels {
 
   static const Map<String, String> _en = <String, String>{
     'home': 'Home', 'shop': 'Shop', 'cart': 'Cart', 'orders': 'Orders',
-    'profile': 'Profile', 'searchHint': 'Search atta, rice, paneer...',
+    'profile': 'Profile', 'searchShort': 'Search', 'searchHint': 'Search atta, rice, paneer...',
     'favourites': 'Favourites', 'recentlyViewed': 'Recently viewed',
     'popular': 'Popular groceries', 'seeAll': 'See all', 'offers': 'Offers',
     'checkout': 'Checkout', 'pickupCheckout': 'Pickup checkout',
@@ -83,7 +84,7 @@ class AppLabels {
     'en': _en,
     'ta': <String, String>{
       'home': 'முகப்பு', 'shop': 'கடை', 'cart': 'கூடை', 'orders': 'ஆர்டர்கள்',
-      'profile': 'சுயவிவரம்', 'searchHint': 'அட்டா, அரிசி, பன்னீர் தேடுக...',
+      'profile': 'சுயவிவரம்', 'searchShort': 'தேடுக', 'searchHint': 'அட்டா, அரிசி, பன்னீர் தேடுக...',
       'favourites': 'பிடித்தவை', 'recentlyViewed': 'சமீபத்தில் பார்த்தவை',
       'popular': 'பிரபலமான மளிகை', 'seeAll': 'அனைத்தையும் காண்க',
       'offers': 'சலுகைகள்', 'checkout': 'செக்அவுட்',
@@ -97,7 +98,7 @@ class AppLabels {
     },
     'te': <String, String>{
       'home': 'హోమ్', 'shop': 'దుకాణం', 'cart': 'కార్ట్', 'orders': 'ఆర్డర్లు',
-      'profile': 'ప్రొఫైల్', 'searchHint': 'అటా, బియ్యం, పనీర్ వెతకండి...',
+      'profile': 'ప్రొఫైల్', 'searchShort': 'వెతకండి', 'searchHint': 'అటా, బియ్యం, పనీర్ వెతకండి...',
       'favourites': 'ఇష్టమైనవి', 'recentlyViewed': 'ఇటీవల చూసినవి',
       'popular': 'ప్రసిద్ధ కిరాణా', 'seeAll': 'అన్నీ చూడండి',
       'offers': 'ఆఫర్లు', 'checkout': 'చెక్అవుట్',
@@ -111,7 +112,7 @@ class AppLabels {
     },
     'hi': <String, String>{
       'home': 'होम', 'shop': 'दुकान', 'cart': 'कार्ट', 'orders': 'ऑर्डर',
-      'profile': 'प्रोफ़ाइल', 'searchHint': 'आटा, चावल, पनीर खोजें...',
+      'profile': 'प्रोफ़ाइल', 'searchShort': 'खोजें', 'searchHint': 'आटा, चावल, पनीर खोजें...',
       'favourites': 'पसंदीदा', 'recentlyViewed': 'हाल में देखे गए',
       'popular': 'लोकप्रिय किराना', 'seeAll': 'सभी देखें',
       'offers': 'ऑफ़र', 'checkout': 'चेकआउट',
@@ -125,7 +126,7 @@ class AppLabels {
     },
     'pa': <String, String>{
       'home': 'ਹੋਮ', 'shop': 'ਦੁਕਾਨ', 'cart': 'ਕਾਰਟ', 'orders': 'ਆਰਡਰ',
-      'profile': 'ਪ੍ਰੋਫ਼ਾਈਲ', 'searchHint': 'ਆਟਾ, ਚਾਵਲ, ਪਨੀਰ ਖੋਜੋ...',
+      'profile': 'ਪ੍ਰੋਫ਼ਾਈਲ', 'searchShort': 'ਖੋਜੋ', 'searchHint': 'ਆਟਾ, ਚਾਵਲ, ਪਨੀਰ ਖੋਜੋ...',
       'favourites': 'ਮਨਪਸੰਦ', 'recentlyViewed': 'ਹਾਲ ਹੀ ਵਿੱਚ ਵੇਖੇ',
       'popular': 'ਪ੍ਰਸਿੱਧ ਕਰਿਆਨਾ', 'seeAll': 'ਸਭ ਵੇਖੋ',
       'offers': 'ਆਫ਼ਰ', 'checkout': 'ਚੈਕਆਉਟ',
