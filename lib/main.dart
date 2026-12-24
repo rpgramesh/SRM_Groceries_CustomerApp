@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'account_avatar.dart';
 import 'app_theme.dart';
@@ -145,12 +146,66 @@ class _CustomerShellState extends State<CustomerShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _handleStripeReturn();
+    });
     SharedPreferences.getInstance().then((prefs) {
       final saved = prefs.getInt('kisaan_customer_tab') ?? 0;
       if (mounted && saved >= 0 && saved <= 4 && saved != tab) {
         setState(() => tab = saved);
       }
     }, onError: (Object _) {});
+  }
+
+  Future<void> _handleStripeReturn() async {
+    final params = Uri.base.queryParameters;
+    final sessionId = params['stripe_session_id'];
+    final cancelled = params['stripe_cancelled'] == '1';
+    if (sessionId == null && !cancelled) return;
+    final prefs = await SharedPreferences.getInstance();
+    final pendingOrderId = prefs.getString('kisaan_stripe_pending_order');
+    if (!mounted) return;
+    if (cancelled) {
+      await prefs.remove('kisaan_stripe_pending_order');
+      await prefs.remove('kisaan_stripe_pending_session');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'Stripe payment cancelled. Your order is not paid; '
+              'pay at counter or try Stripe again from Orders.'),
+        ),
+      );
+      goTo(3);
+      return;
+    }
+    if (sessionId == null || pendingOrderId == null) return;
+    try {
+      final error = await store.confirmStripeOrderPaid(
+        orderId: pendingOrderId,
+        sessionId: sessionId,
+      );
+      if (!mounted) return;
+      if (error == null) {
+        await prefs.remove('kisaan_stripe_pending_order');
+        await prefs.remove('kisaan_stripe_pending_session');
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Stripe test payment verified. Order paid.')),
+        );
+        goTo(3);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error)),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Stripe verification failed: $error')),
+      );
+    }
   }
 
   void goTo(int index) {
@@ -1782,7 +1837,7 @@ class _CustomerShellState extends State<CustomerShell> {
         const SizedBox(height:8), SizedBox(width:double.infinity,child:FilledButton(onPressed:() async=>_snack(await store.submitReview(_reviewRating,_reviewController.text)),child:const Text('Publish review'))),
       ]))),
       for(final r in store.reviews.take(10)) Card(child:ListTile(leading:const Icon(Icons.star,color:kGold),title:Text('${r.rating} stars - ${r.customerName}'),subtitle:Text('${r.text}${r.adminReply.isEmpty?'':'\nKisaan reply: ${r.adminReply}'}'))),
-      const Card(child:ListTile(leading:Icon(Icons.credit_card,color:kGold),title:Text('Saved payment methods'),subtitle:Text('Stripe test card 4242 at checkout. Real saved cards need Stripe Customer + server setup; card numbers are never stored in this app.'))),
+      const Card(child:ListTile(leading:Icon(Icons.credit_card,color:kGold),title:Text('Saved payment methods'),subtitle:Text('Stripe hosted Checkout at checkout. Card numbers are never stored in this app.'))),
     ]);
   }
   Widget _totalRow(String label, double value,
@@ -1821,11 +1876,7 @@ class _CustomerShellState extends State<CustomerShell> {
     var selectedSlot = slots.isEmpty ? 'Today 6:30 pm' : slots.first;
     final formKey = GlobalKey<FormState>();
     var paymentProvider = 'counter';
-    final cardController =
-        TextEditingController(text: '4242 4242 4242 4242');
-    final expiryController = TextEditingController(text: '12/34');
-    final cvcController = TextEditingController(text: '123');
-    var saveCard = false;
+    var paying = false;
     var substitution = store.substitutionPreference;
     String? paymentError;
 
@@ -1861,7 +1912,7 @@ class _CustomerShellState extends State<CustomerShell> {
                     Text(
                       'Pickup from ${store.branch.name}: '
                       '${store.branch.address}. Choose pay at counter '
-                      'or Stripe card test mode.',
+                      'or real Stripe test checkout.',
                       style: const TextStyle(color: kMuted),
                     ),
                     const SizedBox(height: 14),
@@ -1959,51 +2010,22 @@ class _CustomerShellState extends State<CustomerShell> {
                       subtitle: Text(stripeStatusLabel),
                     ),
                     if (paymentProvider == 'stripe') ...<Widget>[
-                      TextField(
-                        controller: cardController,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Test card number',
-                          helperText:
-                              '4242... approves, 4000...0002 declines. '
-                              'Never enter a real card in test mode.',
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF3E8C8),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Text(
+                          'You will go to the secure Stripe page to pay. '
+                          'Test AU Visa: 4000 0003 6000 0006, any future '
+                          'expiry and CVC. Card numbers never enter this app.',
+                          style: TextStyle(fontWeight: FontWeight.w700),
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: TextField(
-                              controller: expiryController,
-                              decoration: const InputDecoration(
-                                  labelText: 'Expiry MM/YY'),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextField(
-                              controller: cvcController,
-                              keyboardType: TextInputType.number,
-                              decoration:
-                                  const InputDecoration(labelText: 'CVC'),
-                            ),
-                          ),
-                        ],
-                      ),
-                      CheckboxListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        value: saveCard,
-                        onChanged: (value) =>
-                            setSheetState(() => saveCard = value ?? false),
-                        title: const Text(
-                            'Save card for future orders (Stripe)'),
-                        subtitle: const Text(
-                            'Saved securely by Stripe via the payment '
-                            'server after setup. Card numbers are never '
-                            'stored in this app.'),
-                      ),
-                      if (paymentError != null)
+                      if (paymentError != null) ...<Widget>[
+                        const SizedBox(height: 8),
                         Text(
                           paymentError!,
                           style: const TextStyle(
@@ -2011,6 +2033,7 @@ class _CustomerShellState extends State<CustomerShell> {
                             fontWeight: FontWeight.w800,
                           ),
                         ),
+                      ],
                     ],
                     const SizedBox(height: 8),
                     _totalRow('Items', store.cartTotal),
@@ -2036,26 +2059,94 @@ class _CustomerShellState extends State<CustomerShell> {
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton(
-                        onPressed: () {
-                          if (!(formKey.currentState?.validate() ?? false)) {
-                            return;
-                          }
-                          if (paymentProvider == 'stripe') {
-                            final error = store.simulateStripeTestPayment(
-                                cardController.text);
-                            if (error != null) {
-                              setSheetState(() => paymentError = error);
-                              return;
-                            }
-                          }
-                          Navigator.of(sheetContext).pop(true);
-                        },
+                        onPressed: paying
+                            ? null
+                            : () async {
+                                if (!(formKey.currentState?.validate() ??
+                                    false)) {
+                                  return;
+                                }
+                                if (paymentProvider != 'stripe') {
+                                  Navigator.of(sheetContext).pop(true);
+                                  return;
+                                }
+                                if (store.payableTotal < 0.50) {
+                                  setSheetState(() => paymentError =
+                                      'Stripe needs at least A\$0.50 to pay. '
+                                      'Use pay at counter for this order.');
+                                  return;
+                                }
+                                setSheetState(() {
+                                  paying = true;
+                                  paymentError = null;
+                                });
+                                try {
+                                  final orderId =
+                                      'order-${DateTime.now().millisecondsSinceEpoch}';
+                                  final origin =
+                                      Uri.base.scheme.startsWith('http')
+                                          ? Uri.base.origin
+                                          : 'https://groceriescustomerapp.vercel.app';
+                                  final session =
+                                      await store.createStripeCheckoutSession(
+                                    orderId: orderId,
+                                    amountCents:
+                                        (store.payableTotal * 100).round(),
+                                    successUrl:
+                                        '$origin/?stripe_session_id={CHECKOUT_SESSION_ID}',
+                                    cancelUrl:
+                                        '$origin/?stripe_cancelled=1',
+                                  );
+                                  final url = session['url']?.toString() ?? '';
+                                  final sessionId =
+                                      session['sessionId']?.toString() ?? '';
+                                  if (url.isEmpty || sessionId.isEmpty) {
+                                    throw StateError(
+                                        'Stripe checkout URL was not returned.');
+                                  }
+                                  final order =
+                                      await store.placePickupOrder(
+                                    name: nameController.text.trim(),
+                                    phone: phoneController.text.trim(),
+                                    pickupTime: selectedSlot,
+                                    paymentProvider: 'stripe',
+                                    paymentStatus: 'pending',
+                                    paymentReference: sessionId,
+                                    substitutionPreference: substitution,
+                                    orderId: orderId,
+                                  );
+                                  final prefs =
+                                      await SharedPreferences.getInstance();
+                                  await prefs.setString(
+                                      'kisaan_stripe_pending_order', order.id);
+                                  await prefs.setString(
+                                      'kisaan_stripe_pending_session',
+                                      sessionId);
+                                  final launched = await launchUrl(
+                                    Uri.parse(url),
+                                    mode: LaunchMode.externalApplication,
+                                    webOnlyWindowName: '_self',
+                                  );
+                                  if (!launched) {
+                                    throw StateError(
+                                        'Could not open the Stripe page.');
+                                  }
+                                } catch (error) {
+                                  if (sheetContext.mounted) {
+                                    setSheetState(() {
+                                      paying = false;
+                                      paymentError = '$error';
+                                    });
+                                  }
+                                }
+                              },
                         child: Text(
-                          paymentProvider == 'stripe'
-                              ? 'Pay ${money(store.payableTotal)} (test) '
-                                  'and place order'
-                              : 'Place pickup order - '
-                                  '${money(store.payableTotal)}',
+                          paying
+                              ? 'Opening secure Stripe page...'
+                              : paymentProvider == 'stripe'
+                                  ? 'Pay ${money(store.payableTotal)} with Stripe test'
+                                  : 'Place pickup order - '
+                                      '${money(store.payableTotal)}',
                         ),
                       ),
                     ),
@@ -2070,19 +2161,12 @@ class _CustomerShellState extends State<CustomerShell> {
     );
 
     if (confirmed != true || !mounted) return;
-    final isStripe = paymentProvider == 'stripe';
     final order = await store.placePickupOrder(
       name: nameController.text.trim(),
       phone: phoneController.text.trim(),
       pickupTime: selectedSlot,
-      paymentProvider: paymentProvider,
-      paymentStatus: isStripe ? 'paid' : 'pending',
-      paymentReference: isStripe
-          ? 'stripe-test-${DateTime.now().millisecondsSinceEpoch}'
-          : null,
-      stripePaymentIntentId: isStripe
-          ? 'pi_test_simulated_${DateTime.now().millisecondsSinceEpoch}'
-          : null,
+      paymentProvider: 'counter',
+      paymentStatus: 'pending',
       substitutionPreference: substitution,
     );
     if (!mounted) return;

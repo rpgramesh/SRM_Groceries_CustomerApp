@@ -10,6 +10,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'firebase_options.dart';
@@ -958,6 +959,7 @@ class CustomerStore extends ChangeNotifier {
     String? paymentReference,
     String? stripePaymentIntentId,
     String? substitutionPreference,
+    String? orderId,
   }) async {
     final chosenSubstitution = normalizeSubstitutionPreference(
         substitutionPreference ?? this.substitutionPreference);
@@ -972,7 +974,7 @@ class CustomerStore extends ChangeNotifier {
     final code =
         'KF-${1000 + (DateTime.now().millisecondsSinceEpoch % 9000)}';
     final order = ShopOrder(
-      id: 'order-${DateTime.now().millisecondsSinceEpoch}',
+      id: orderId ?? 'order-${DateTime.now().millisecondsSinceEpoch}',
       pickupCode: code,
       customerName: name,
       customerPhone: phone,
@@ -1265,24 +1267,120 @@ class CustomerStore extends ChangeNotifier {
     }
   }
 
-  /// Stripe TEST MODE simulation until the payment server is
-  /// deployed (see payment_config.dart). Returns null when the
-  /// test payment is approved, or an error message when declined.
-  /// No real card is charged and no card number is stored.
-  String? simulateStripeTestPayment(String cardNumber) {
-    final digits = cardNumber.replaceAll(RegExp(r'[^0-9]'), '');
-    if (stripeConfigured) {
-      return 'Stripe server is configured in code but the secure '
-          'payment sheet is not wired yet. Use pay at counter.';
+  Future<Map<String, String>> _paymentHeaders() async {
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    final current = user;
+    if (current != null) {
+      final token = await current.getIdToken();
+      if (token != null && token.isNotEmpty) {
+        headers['Authorization'] = 'Bearer $token';
+      }
     }
-    if (digits == '4242424242424242') return null;
-    if (digits == '4000000000000002') {
-      return 'Test card declined by Stripe (4000...0002). '
-          'Payment failed - try 4242 4242 4242 4242 or pay at counter.';
+    return headers;
+  }
+
+  /// Create a real Stripe TEST hosted Checkout session on the Kisaan
+  /// payment server. Card entry happens on Stripe, never in this app.
+  Future<Map<String, dynamic>> createStripeCheckoutSession({
+    required String orderId,
+    required int amountCents,
+    required String successUrl,
+    required String cancelUrl,
+  }) async {
+    final response = await http
+        .post(
+          Uri.parse('$kPaymentServerBaseUrl/create-checkout-session'),
+          headers: await _paymentHeaders(),
+          body: jsonEncode(<String, dynamic>{
+            'orderId': orderId,
+            'amountCents': amountCents,
+            'branchId': selectedBranchId,
+            'customerEmail': user?.email ?? '',
+            'successUrl': successUrl,
+            'cancelUrl': cancelUrl,
+          }),
+        )
+        .timeout(const Duration(seconds: 30));
+    final decoded = jsonDecode(response.body);
+    final data = decoded is Map<String, dynamic>
+        ? decoded
+        : <String, dynamic>{};
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError(
+          data['error']?.toString() ?? 'Stripe checkout could not start.');
     }
-    return 'Test mode only: use Stripe test card '
-        '4242 4242 4242 4242, any future expiry and any CVC. '
-        'Do not enter a real card.';
+    return data;
+  }
+
+  /// Verify a returned Checkout Session with Stripe through the server
+  /// before marking the order paid.
+  Future<Map<String, dynamic>> verifyStripeCheckoutSession(
+      String sessionId) async {
+    final response = await http
+        .get(
+          Uri.parse(
+              '$kPaymentServerBaseUrl/checkout-session/${Uri.encodeComponent(sessionId)}'),
+          headers: await _paymentHeaders(),
+        )
+        .timeout(const Duration(seconds: 30));
+    final decoded = jsonDecode(response.body);
+    final data = decoded is Map<String, dynamic>
+        ? decoded
+        : <String, dynamic>{};
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError(
+          data['error']?.toString() ?? 'Stripe payment could not be verified.');
+    }
+    return data;
+  }
+
+  /// Mark a pending Stripe order paid only after server verification
+  /// of the Checkout Session and PaymentIntent amount.
+  Future<String?> confirmStripeOrderPaid({
+    required String orderId,
+    required String sessionId,
+  }) async {
+    final verified = await verifyStripeCheckoutSession(sessionId);
+    if (verified['paid'] != true) {
+      return 'Stripe payment is not completed yet. '
+          'Status: ${verified['paymentStatus'] ?? verified['status'] ?? 'unknown'}.';
+    }
+    if (verified['orderId']?.toString() != orderId) {
+      return 'Stripe payment does not match this order.';
+    }
+    ShopOrder? order;
+    for (final item in orders) {
+      if (item.id == orderId) order = item;
+    }
+    final amountTotal = (verified['amountTotal'] as num?)?.toInt();
+    if (order != null &&
+        amountTotal != null &&
+        amountTotal != (order.total * 100).round()) {
+      return 'Stripe paid amount does not match the order total.';
+    }
+    final paymentIntentId = verified['paymentIntentId']?.toString();
+    if (order != null) {
+      order.paymentStatus = 'paid';
+      order.paymentReference = sessionId;
+      order.stripePaymentIntentId = paymentIntentId;
+      order.amountPaid = order.total;
+      order.paymentUpdatedAt = DateTime.now();
+      await _saveLocalOrders();
+    }
+    if (kFirebaseConfigured) {
+      await FirebaseFirestore.instance.collection('orders').doc(orderId).set(
+        <String, dynamic>{
+          'paymentStatus': 'paid',
+          'paymentReference': sessionId,
+          'stripePaymentIntentId': paymentIntentId,
+          'amountPaid': order?.total,
+          'paymentUpdatedAt': DateTime.now().toIso8601String(),
+        },
+        SetOptions(merge: true),
+      );
+    }
+    notifyListeners();
+    return null;
   }
 
   Future<void> signOut() async {
