@@ -15,6 +15,7 @@ import 'account_avatar.dart';
 import 'app_theme.dart';
 import 'barcode_scan_page.dart';
 import 'barcode_widget.dart';
+import 'customer_chrome.dart';
 import 'firebase_options.dart';
 import 'models.dart';
 import 'offer_countdown.dart';
@@ -484,63 +485,20 @@ class _CustomerShellState extends State<CustomerShell> {
           _ordersPage(),
           _profilePage(),
         ];
-        final screenWidth = MediaQuery.sizeOf(context).width;
-        final compactHeader = screenWidth < 620;
-        return Scaffold(
-          appBar: AppBar(
-            toolbarHeight: compactHeader ? 58 : 64,
-            titleSpacing: compactHeader ? 8 : 12,
-            title: Row(
-              children: <Widget>[
-                InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () => goTo(0),
-                  child: KisaanLogo(
-                    compact: true,
-                    onDark: true,
-                    heightOverride: compactHeader ? 29 : 38,
-                    horizontalPaddingOverride: compactHeader ? 5 : 8,
-                  ),
-                ),
-                SizedBox(width: compactHeader ? 6 : 10),
-                Expanded(child: _headerSearchBox(compact: compactHeader)),
-              ],
-            ),
-            actions: <Widget>[
-              IconButton(
-                tooltip: labels.cart,
-                padding: EdgeInsets.zero,
-                constraints: BoxConstraints.tightFor(
-                  width: compactHeader ? 38 : 48,
-                  height: compactHeader ? 42 : 48,
-                ),
-                onPressed: () => goTo(2),
-                icon: Badge(
-                  isLabelVisible: store.cartCount > 0,
-                  label: Text('${store.cartCount}'),
-                  child: const Icon(Icons.shopping_cart_outlined),
-                ),
-              ),
-              Padding(
-                padding: EdgeInsets.only(right: compactHeader ? 8 : 12),
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: () => goTo(4),
-                  child: Tooltip(
-                    message: store.user?.displayName ?? 'Profile',
-                    child: AccountAvatar(
-                      photoUrl: store.user?.photoURL,
-                      initial: store.user?.displayName?.trim().isNotEmpty == true
-                          ? store.user!.displayName!.trim()[0]
-                          : 'G',
-                      radius: compactHeader ? 16 : 17,
-                      backgroundColor: kGold,
-                      foregroundColor: kGreen,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+        return CustomerPageShell(
+          store: store,
+          actions: CustomerChromeActions(
+            selectedTab: tab,
+            searchController: _searchController,
+            searchText: search,
+            listening: _listening,
+            onTab: goTo,
+            onSearchChanged: (value) =>
+                _setHeaderSearch(value, navigateToShop: tab != 1),
+            onSearchSubmitted: (value) =>
+                _setHeaderSearch(value, navigateToShop: true),
+            onVoiceSearch: _toggleVoiceSearch,
+            onScan: _openBarcodeScan,
           ),
           body: Column(
             children: <Widget>[
@@ -565,42 +523,41 @@ class _CustomerShellState extends State<CustomerShell> {
               Expanded(child: pages[tab]),
             ],
           ),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: tab,
-            onDestinationSelected: goTo,
-            destinations: <NavigationDestination>[
-              NavigationDestination(
-                icon: const Icon(Icons.home_outlined),
-                selectedIcon: const Icon(Icons.home),
-                label: labels.home,
-              ),
-              NavigationDestination(
-                icon: const Icon(Icons.storefront_outlined),
-                selectedIcon: const Icon(Icons.storefront),
-                label: labels.shop,
-              ),
-              NavigationDestination(
-                icon: Badge(
-                  isLabelVisible: store.cartCount > 0,
-                  label: Text('${store.cartCount}'),
-                  child: const Icon(Icons.shopping_cart_outlined),
-                ),
-                selectedIcon: const Icon(Icons.shopping_cart),
-                label: labels.cart,
-              ),
-              NavigationDestination(
-                icon: const Icon(Icons.receipt_long_outlined),
-                selectedIcon: const Icon(Icons.receipt_long),
-                label: labels.orders,
-              ),
-              NavigationDestination(
-                icon: const Icon(Icons.person_outline),
-                selectedIcon: const Icon(Icons.person),
-                label: labels.profile,
-              ),
-            ],
-          ),
         );
+      },
+    );
+  }
+
+  /// Chrome actions for a pushed page (scanner, wallet, sign-in):
+  /// header/footer controls pop back to the chosen shell tab.
+  CustomerChromeActions _pushedChromeActions() {
+    void popToTab(int index) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      goTo(index);
+    }
+
+    return CustomerChromeActions(
+      selectedTab: tab,
+      searchController: _searchController,
+      searchText: search,
+      listening: _listening,
+      onTab: popToTab,
+      onSearchChanged: (value) => setState(() => search = value),
+      onSearchSubmitted: (value) {
+        setState(() => search = value);
+        popToTab(1);
+      },
+      onVoiceSearch: () {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _toggleVoiceSearch();
+        });
+      },
+      onScan: () {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _openBarcodeScan();
+        });
       },
     );
   }
@@ -742,103 +699,7 @@ class _CustomerShellState extends State<CustomerShell> {
       MaterialPageRoute<void>(
         builder: (_) => BarcodeScanPage(
           store: store,
-          onViewCart: () => goTo(2),
-        ),
-      ),
-    );
-  }
-
-  Widget _headerSearchBox({required bool compact}) {
-    final iconButtonSize = compact ? 32.0 : 36.0;
-    return SizedBox(
-      height: compact ? 40 : 42,
-      child: TextField(
-        controller: _searchController,
-        onChanged: (value) =>
-            _setHeaderSearch(value, navigateToShop: tab != 1),
-        onSubmitted: (value) =>
-            _setHeaderSearch(value, navigateToShop: true),
-        textInputAction: TextInputAction.search,
-        style: const TextStyle(fontSize: 14, color: kInk),
-        decoration: InputDecoration(
-          hintText: compact ? labels.searchShort : labels.searchHint,
-          hintStyle: const TextStyle(fontSize: 13, color: kMuted),
-          prefixIcon: Icon(
-            Icons.search,
-            color: kGreen,
-            size: compact ? 19 : 20,
-          ),
-          prefixIconConstraints: BoxConstraints(
-            minWidth: compact ? 30 : 36,
-            minHeight: 36,
-          ),
-          suffixIcon: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              if (search.isNotEmpty)
-                IconButton(
-                  tooltip: 'Clear search',
-                  padding: EdgeInsets.zero,
-                  constraints: BoxConstraints.tightFor(
-                    width: iconButtonSize,
-                    height: iconButtonSize,
-                  ),
-                  onPressed: () {
-                    _searchController.clear();
-                    _setHeaderSearch('');
-                  },
-                  icon: const Icon(Icons.close, color: kMuted, size: 18),
-                ),
-              IconButton(
-                tooltip: _listening ? 'Listening... tap to stop' : 'Voice search',
-                padding: EdgeInsets.zero,
-                constraints: BoxConstraints.tightFor(
-                  width: iconButtonSize,
-                  height: iconButtonSize,
-                ),
-                onPressed: _toggleVoiceSearch,
-                icon: Icon(
-                  _listening ? Icons.mic : Icons.mic_none,
-                  color: _listening ? const Color(0xFFB3261E) : kGreen,
-                  size: compact ? 20 : 21,
-                ),
-              ),
-              IconButton(
-                tooltip: 'Scan price',
-                padding: EdgeInsets.zero,
-                constraints: BoxConstraints.tightFor(
-                  width: iconButtonSize,
-                  height: iconButtonSize,
-                ),
-                onPressed: _openBarcodeScan,
-                icon: Icon(
-                  Icons.qr_code_scanner,
-                  color: kGreen,
-                  size: compact ? 20 : 21,
-                ),
-              ),
-            ],
-          ),
-          suffixIconConstraints: BoxConstraints(
-            minWidth: iconButtonSize * (search.isEmpty ? 2 : 3),
-            minHeight: 36,
-          ),
-          contentPadding: EdgeInsets.symmetric(
-            horizontal: compact ? 0 : 4,
-            vertical: 8,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(999),
-            borderSide: BorderSide.none,
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(999),
-            borderSide: BorderSide.none,
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(999),
-            borderSide: const BorderSide(color: kGold, width: 1.6),
-          ),
+          actions: _pushedChromeActions(),
         ),
       ),
     );
@@ -1329,7 +1190,7 @@ class _CustomerShellState extends State<CustomerShell> {
           contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
           onTap: () => Navigator.of(context).push<void>(
             MaterialPageRoute<void>(
-              builder: (_) => WalletPage(store: store),
+              builder: (_) => WalletPage(store: store, actions: _pushedChromeActions()),
             ),
           ),
           leading: const CircleAvatar(
@@ -3325,7 +3186,7 @@ class _CustomerShellState extends State<CustomerShell> {
             onPressed: () async {
               await Navigator.of(context).push<bool>(
                 MaterialPageRoute<bool>(
-                  builder: (_) => CustomerSignInPage(store: store),
+                  builder: (_) => CustomerSignInPage(store: store, actions: _pushedChromeActions()),
                 ),
               );
               if (mounted) setState(() {});
@@ -3342,7 +3203,7 @@ class _CustomerShellState extends State<CustomerShell> {
         FilledButton.icon(
           onPressed: () => Navigator.of(context).push<void>(
             MaterialPageRoute<void>(
-              builder: (_) => WalletPage(store: store),
+              builder: (_) => WalletPage(store: store, actions: _pushedChromeActions()),
             ),
           ),
           icon: const Icon(Icons.wallet_outlined),

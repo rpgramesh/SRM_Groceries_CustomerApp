@@ -7,13 +7,15 @@
 import 'package:flutter/material.dart';
 
 import 'app_theme.dart';
+import 'customer_chrome.dart';
 import 'firebase_options.dart';
 import 'store.dart';
 
 class CustomerSignInPage extends StatefulWidget {
-  const CustomerSignInPage({super.key, required this.store});
+  const CustomerSignInPage({super.key, required this.store, required this.actions});
 
   final CustomerStore store;
+  final CustomerChromeActions actions;
 
   @override
   State<CustomerSignInPage> createState() => _CustomerSignInPageState();
@@ -79,11 +81,13 @@ class _CustomerSignInPageState extends State<CustomerSignInPage> {
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Sign in')),
+    return CustomerPageShell(
+      store: store,
+      actions: widget.actions,
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
         children: <Widget>[
+          const CustomerPageTitle(title: 'Sign in'),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(18),

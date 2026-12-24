@@ -14,6 +14,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'app_theme.dart';
 import 'barcode_widget.dart';
+import 'customer_chrome.dart';
 import 'models.dart';
 import 'product_thumb.dart';
 import 'store.dart';
@@ -22,11 +23,11 @@ class BarcodeScanPage extends StatefulWidget {
   const BarcodeScanPage({
     super.key,
     required this.store,
-    required this.onViewCart,
+    required this.actions,
   });
 
   final CustomerStore store;
-  final VoidCallback onViewCart;
+  final CustomerChromeActions actions;
 
   @override
   State<BarcodeScanPage> createState() => _BarcodeScanPageState();
@@ -282,29 +283,19 @@ class _BarcodeScanPageState extends State<BarcodeScanPage> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: store,
-      builder: (context, _) => Scaffold(
-        appBar: AppBar(
-          title: const Text('Scan barcode'),
-          actions: <Widget>[
-            IconButton(
-              tooltip: 'Cart',
-              onPressed: () {
-                Navigator.of(context).pop();
-                widget.onViewCart();
-              },
-              icon: Badge(
-                isLabelVisible: store.cartCount > 0,
-                label: Text('${store.cartCount}'),
-                child: const Icon(Icons.shopping_cart_outlined),
-              ),
-            ),
-          ],
-        ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+    return CustomerPageShell(
+      store: store,
+      // Tapping scan in the header while already scanning restarts
+      // the camera instead of pushing a second scanner page.
+      actions: widget.actions.copyWith(
+        onScan: () {
+          if (!cameraOn) _scanAgain();
+        },
+      ),
+      body: ListView(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
           children: <Widget>[
+            const CustomerPageTitle(title: 'Scan barcode'),
             Card(
               color: kGreen,
               child: Padding(
@@ -719,17 +710,13 @@ class _BarcodeScanPageState extends State<BarcodeScanPage> {
                 ),
                 const SizedBox(width: 10),
                 OutlinedButton(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    widget.onViewCart();
-                  },
+                  onPressed: () => widget.actions.onTab(2),
                   child: const Text('View cart'),
                 ),
               ],
             ),
           ],
         ),
-      ),
     );
   }
 }

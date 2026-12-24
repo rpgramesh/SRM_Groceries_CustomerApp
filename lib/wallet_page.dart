@@ -8,13 +8,15 @@ import 'package:flutter/services.dart';
 import 'apple_wallet_service.dart';
 import 'app_theme.dart';
 import 'barcode_widget.dart';
+import 'customer_chrome.dart';
 import 'models.dart';
 import 'store.dart';
 
 class WalletPage extends StatelessWidget {
-  const WalletPage({super.key, required this.store});
+  const WalletPage({super.key, required this.store, required this.actions});
 
   final CustomerStore store;
+  final CustomerChromeActions actions;
 
   @override
   Widget build(BuildContext context) {
@@ -23,22 +25,27 @@ class WalletPage extends StatelessWidget {
       builder: (context, _) {
         final account = store.loyaltyAccount;
         final settings = store.loyaltySettings;
-        return Scaffold(
-          appBar: AppBar(title: const Text('Wallet')),
-          body: account == null
-              ? const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text(
-                      'Sign in to see your Kisaan Rewards Wallet, '
-                      'member barcode and points.',
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                )
-              : ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: <Widget>[
+        return CustomerPageShell(
+          store: store,
+          actions: actions,
+          body: Column(
+            children: <Widget>[
+              const CustomerPageTitle(title: 'Rewards Wallet'),
+              Expanded(
+                child: account == null
+                    ? const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text(
+                            'Sign in to see your Kisaan Rewards Wallet, '
+                            'member barcode and points.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                        children: <Widget>[
                     _walletCard(context, account, settings),
                     const SizedBox(height: 14),
                     _pointsCard(context, account, settings),
@@ -46,10 +53,13 @@ class WalletPage extends StatelessWidget {
                     const Text(
                       'Show this barcode at the counter. Staff scan it '
                       'in Admin POS to find your points and redeem.',
-                      style: TextStyle(color: kMuted),
-                    ),
-                  ],
-                ),
+                          style: TextStyle(color: kMuted),
+                        ),
+                        ],
+                      ),
+              ),
+            ],
+          ),
         );
       },
     );
