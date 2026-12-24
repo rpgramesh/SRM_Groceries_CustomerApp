@@ -1,6 +1,7 @@
 // Kisaan Foods Customer app (separate app, package com.kisaanfoods.customer).
 // Run: flutter run -d chrome --web-port 7360
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -89,12 +90,15 @@ class _CustomerShellState extends State<CustomerShell> {
   final ScrollController _categoryScrollController = ScrollController();
   final Map<String, GlobalKey> _categoryChipKeys = <String, GlobalKey>{};
   String? _lastScrolledCategory;
+  Timer? _branchStatusTimer;
+  String _branchStatusSignature = '';
 
 
   AppLabels get labels => store.labels;
 
   @override
   void dispose() {
+    _branchStatusTimer?.cancel();
     _speech.stop();
     _categoryScrollController.dispose();
     _searchController.dispose();
@@ -152,9 +156,27 @@ class _CustomerShellState extends State<CustomerShell> {
     }).toList();
   }
 
+  String _currentBranchStatusSignature() {
+    return kBranches.map((branch) {
+      final settings = store.settingsByBranch[branch.id] ??
+          StoreSettings.forBranch(branch.id);
+      return '${branch.id}:${settings.openNow}:${settings.openHour}:'
+          '${settings.closeHour}';
+    }).join('|');
+  }
+
   @override
   void initState() {
     super.initState();
+    _branchStatusSignature = _currentBranchStatusSignature();
+    // Refresh only when a branch crosses its opening/closing time,
+    // so the Cart/Home/Shop selector stays live without rebuilding
+    // the whole shell every minute.
+    _branchStatusTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      final nextSignature = _currentBranchStatusSignature();
+      if (!mounted || nextSignature == _branchStatusSignature) return;
+      setState(() => _branchStatusSignature = nextSignature);
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _handleStripeReturn();
     });
@@ -602,9 +624,11 @@ class _CustomerShellState extends State<CustomerShell> {
     );
   }
 
-  Widget _branchSelector() {
+  Widget _branchSelector({
+    EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(12, 8, 12, 0),
+  }) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      padding: padding,
       child: Row(
         children: <Widget>[
           for (final branch in kBranches) ...<Widget>[
@@ -645,7 +669,11 @@ class _CustomerShellState extends State<CustomerShell> {
           child: Row(
             children: <Widget>[
               Icon(
-                open ? Icons.check_circle : Icons.schedule,
+                selected
+                    ? Icons.check_circle
+                    : (open
+                        ? Icons.radio_button_unchecked
+                        : Icons.schedule),
                 size: 17,
                 color: foreground,
               ),
@@ -1715,6 +1743,9 @@ class _CustomerShellState extends State<CustomerShell> {
     if (items.isEmpty) {
       return Column(
         children: <Widget>[
+          _branchSelector(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          ),
           const Expanded(
             child: EmptyState(
               icon: Icons.shopping_cart_outlined,
@@ -1734,9 +1765,12 @@ class _CustomerShellState extends State<CustomerShell> {
     }
     return Column(
       children: <Widget>[
+        _branchSelector(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             children: <Widget>[
               Text(
                 '${labels.yourCart} - ${store.branch.name} pickup',
