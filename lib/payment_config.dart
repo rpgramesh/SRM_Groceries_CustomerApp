@@ -4,7 +4,7 @@
 // - The Stripe SECRET key (sk_test_...) lives only in Vercel project
 //   delhinights-payments as KISAAN_STRIPE_... variables. Never in this app,
 //   Firestore, Git or chat.
-// - Website checkout uses the embedded Stripe Payment Element inside
+// - Website checkout uses the embedded Stripe Card Element inside
 //   Kisaan Foods. It is a Stripe iframe, so card numbers never touch
 //   the Flutter app, Firestore or the payment server.
 // - Native apps keep Stripe hosted Checkout as the fallback until a
@@ -30,4 +30,4 @@ const bool kStripeTestMode = true;
 bool get stripeConfigured => kPaymentServerBaseUrl.isNotEmpty;
 
 String get stripeStatusLabel =>
-    'Real Stripe test card payment inside Kisaan Foods';
+    'Card payment inside Kisaan Foods (test mode)';

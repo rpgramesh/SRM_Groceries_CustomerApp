@@ -1,8 +1,11 @@
-// Embedded Stripe Payment Element for Flutter Web.
+// Embedded Stripe Card Element for Flutter Web (v60).
 //
-// The card form is Stripe's own iframe mounted inside the Kisaan
-// Foods checkout sheet. Card numbers go directly to Stripe and never
-// enter Flutter, Firestore or the payment server.
+// Card-only on purpose: the full Payment Element also rendered
+// Link / save-my-information / country fields, which overflowed
+// the mobile checkout sheet and covered totals + pay button.
+// The Card Element is one compact row (number, expiry, CVC) in
+// Stripe's own iframe; card numbers go directly to Stripe and
+// never enter Flutter, Firestore or the payment server.
 
 import 'dart:async';
 // ignore: deprecated_member_use
@@ -50,8 +53,7 @@ class _StripeEmbeddedPaymentState extends State<StripeEmbeddedPayment> {
   late final String _viewType;
 
   dynamic _stripe;
-  dynamic _elements;
-  dynamic _paymentElement;
+  dynamic _cardElement;
   String? _clientSecret;
   String? _paymentIntentId;
   bool _loading = true;
@@ -70,10 +72,11 @@ class _StripeEmbeddedPaymentState extends State<StripeEmbeddedPayment> {
       ..style.width = '100%'
       ..style.minHeight = '100%'
       ..style.boxSizing = 'border-box'
-      ..style.padding = '14px'
+      ..style.padding = '12px 12px'
       ..style.backgroundColor = '#FFFFFF'
       ..style.border = '1px solid #E8DCC0'
-      ..style.borderRadius = '16px'
+      ..style.borderRadius = '14px'
+      ..style.overflow = 'hidden'
       ..style.fontFamily = 'Arial, sans-serif'
       ..append(_mount);
     _viewType =
@@ -90,8 +93,8 @@ class _StripeEmbeddedPaymentState extends State<StripeEmbeddedPayment> {
   void dispose() {
     _setupGeneration++;
     try {
-      if (_paymentElement != null) {
-        js_util.callMethod(_paymentElement, 'destroy', <dynamic>[]);
+      if (_cardElement != null) {
+        js_util.callMethod(_cardElement, 'destroy', <dynamic>[]);
       }
     } catch (_) {
       // The iframe is being removed with the checkout sheet anyway.
@@ -112,7 +115,8 @@ class _StripeEmbeddedPaymentState extends State<StripeEmbeddedPayment> {
     _mount.style
       ..color = '#173D2A'
       ..fontWeight = '700'
-      ..padding = '18px 4px';
+      ..padding = '8px 2px';
+    _mount.style.fontSize = '13px';
     try {
       final intent = await widget.createIntent();
       if (!mounted || generation != _setupGeneration) return;
@@ -137,61 +141,33 @@ class _StripeEmbeddedPaymentState extends State<StripeEmbeddedPayment> {
         'Stripe',
         <dynamic>[publishableKey],
       );
-      _elements = js_util.callMethod(
+      final elements = js_util.callMethod(
         _stripe,
         'elements',
-        <dynamic>[
-          js_util.jsify(<String, dynamic>{
-            'clientSecret': clientSecret,
-            'appearance': <String, dynamic>{
-              'theme': 'stripe',
-              'variables': <String, dynamic>{
-                'colorPrimary': '#173D2A',
-                'colorBackground': '#FFFFFF',
-                'colorText': '#21312A',
-                'colorDanger': '#B3261E',
-                'fontFamily': 'Arial, sans-serif',
-                'borderRadius': '12px',
-              },
-              'rules': <String, dynamic>{
-                '.Input': <String, dynamic>{
-                  'border': '1px solid #E8DCC0',
-                  'boxShadow': 'none',
-                },
-                '.Input:focus': <String, dynamic>{
-                  'border': '1px solid #C9A227',
-                  'boxShadow': '0 0 0 1px #C9A227',
-                },
-                '.Label': <String, dynamic>{
-                  'fontWeight': '700',
-                },
-              },
-            },
-          }),
-        ],
+        <dynamic>[],
       );
-      _paymentElement = js_util.callMethod(
-        _elements,
+      _cardElement = js_util.callMethod(
+        elements,
         'create',
         <dynamic>[
-          'payment',
+          'card',
           js_util.jsify(<String, dynamic>{
-            'layout': <String, dynamic>{
-              'type': 'tabs',
-              'defaultCollapsed': false,
-            },
-            'wallets': <String, dynamic>{
-              'applePay': 'never',
-              'googlePay': 'never',
-            },
-            'fields': <String, dynamic>{
-              'billingDetails': <String, dynamic>{
-                'name': 'never',
-                'email': 'never',
-                'address': <String, dynamic>{
-                  'country': 'auto',
-                  'postalCode': 'auto',
+            // Card only: no Link, no save-info, no country/postcode.
+            'hidePostalCode': true,
+            'iconStyle': 'solid',
+            'style': <String, dynamic>{
+              'base': <String, dynamic>{
+                'fontSize': '16px',
+                'color': '#21312A',
+                'fontFamily': 'Arial, sans-serif',
+                'fontWeight': '600',
+                '::placeholder': <String, dynamic>{
+                  'color': '#8A968E',
+                  'fontWeight': '400',
                 },
+              },
+              'invalid': <String, dynamic>{
+                'color': '#B3261E',
               },
             },
           }),
@@ -200,7 +176,7 @@ class _StripeEmbeddedPaymentState extends State<StripeEmbeddedPayment> {
       _mount.text = '';
       _mount.style.padding = '0';
       js_util.callMethod(
-        _paymentElement,
+        _cardElement,
         'mount',
         <dynamic>[_mount],
       );
@@ -261,7 +237,7 @@ class _StripeEmbeddedPaymentState extends State<StripeEmbeddedPayment> {
     required String customerName,
     required String customerEmail,
   }) async {
-    if (!_ready || _stripe == null || _elements == null) {
+    if (!_ready || _stripe == null || _cardElement == null) {
       throw StateError('Secure card form is still loading.');
     }
     if (_confirming) {
@@ -269,43 +245,29 @@ class _StripeEmbeddedPaymentState extends State<StripeEmbeddedPayment> {
     }
     _confirming = true;
     try {
-      final submitResult = await js_util.promiseToFuture<dynamic>(
-        js_util.callMethod(_elements, 'submit', <dynamic>[]),
-      );
-      final submitError = js_util.getProperty(submitResult, 'error');
-      if (submitError != null) {
-        throw StateError(
-            js_util.getProperty(submitError, 'message')?.toString() ??
-                'Check the card details and try again.');
-      }
-
       final billingDetails = <String, dynamic>{
         if (customerName.trim().isNotEmpty) 'name': customerName.trim(),
         if (customerEmail.trim().isNotEmpty)
           'email': customerEmail.trim(),
       };
-      final confirmParams = <String, dynamic>{
-        'return_url': returnUrl,
-        if (billingDetails.isNotEmpty)
-          'payment_method_data': <String, dynamic>{
-            'billing_details': billingDetails,
-          },
-      };
-      final confirmOptions = js_util.newObject();
-      js_util.setProperty(confirmOptions, 'elements', _elements);
+      final paymentMethodData = js_util.newObject();
+      js_util.setProperty(paymentMethodData, 'card', _cardElement);
+      if (billingDetails.isNotEmpty) {
+        js_util.setProperty(
+          paymentMethodData,
+          'billing_details',
+          js_util.jsify(billingDetails),
+        );
+      }
+      final confirmData = js_util.newObject();
       js_util.setProperty(
-          confirmOptions, 'clientSecret', _clientSecret);
-      js_util.setProperty(
-        confirmOptions,
-        'confirmParams',
-        js_util.jsify(confirmParams),
-      );
-      js_util.setProperty(confirmOptions, 'redirect', 'if_required');
+          confirmData, 'payment_method', paymentMethodData);
+      js_util.setProperty(confirmData, 'return_url', returnUrl);
       final result = await js_util.promiseToFuture<dynamic>(
         js_util.callMethod(
           _stripe,
-          'confirmPayment',
-          <dynamic>[confirmOptions],
+          'confirmCardPayment',
+          <dynamic>[_clientSecret, confirmData],
         ),
       );
       final error = js_util.getProperty(result, 'error');
@@ -342,28 +304,52 @@ class _StripeEmbeddedPaymentState extends State<StripeEmbeddedPayment> {
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: <Widget>[
+        const Row(
+          children: <Widget>[
+            Icon(Icons.lock, size: 14, color: kGreen),
+            SizedBox(width: 5),
+            Text(
+              'Card details',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w900,
+                color: kGreen,
+              ),
+            ),
+            SizedBox(width: 6),
+            Text(
+              'Secure by Stripe',
+              style: TextStyle(fontSize: 11.5, color: kMuted),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        // Fixed compact height: the card row can never expand over
+        // the totals / pay button below it.
         SizedBox(
-          height: 390,
+          height: 48,
           child: HtmlElementView(viewType: _viewType),
         ),
         if (_loading) ...<Widget>[
-          const SizedBox(height: 8),
-          const LinearProgressIndicator(color: kGold),
+          const SizedBox(height: 6),
+          const LinearProgressIndicator(color: kGold, minHeight: 2),
         ],
         if (_error != null) ...<Widget>[
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             _error!,
             style: const TextStyle(
               color: Color(0xFFB3261E),
+              fontSize: 12.5,
               fontWeight: FontWeight.w800,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           OutlinedButton.icon(
             onPressed: _setup,
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh, size: 16),
             label: const Text('Reload secure card form'),
           ),
         ],

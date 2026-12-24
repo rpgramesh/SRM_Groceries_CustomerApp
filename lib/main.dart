@@ -2070,23 +2070,35 @@ class _CustomerShellState extends State<CustomerShell> {
     final confirmed = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: kCream,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
-            return SingleChildScrollView(
-              child: Padding(
-              padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 20,
-                bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-              ),
-              child: Form(
-                key: formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
+            final viewInsetsBottom =
+                MediaQuery.of(context).viewInsets.bottom;
+            return Padding(
+              padding: EdgeInsets.only(bottom: viewInsetsBottom),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.94,
+                ),
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Flexible(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
                     Text(
                       labels.pickupCheckout,
                       style: TextStyle(
@@ -2097,12 +2109,10 @@ class _CustomerShellState extends State<CustomerShell> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Pickup from ${store.branch.name}: '
-                      '${store.branch.address}. Choose pay at counter '
-                      'or pay by card inside Kisaan Foods.',
-                      style: const TextStyle(color: kMuted),
+                      'Pickup from ${store.branch.name}',
+                      style: const TextStyle(color: kMuted, fontSize: 12.5),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 10),
                     TextFormField(
                       controller: nameController,
                       decoration: const InputDecoration(labelText: 'Your name'),
@@ -2183,8 +2193,8 @@ class _CustomerShellState extends State<CustomerShell> {
                           () => paymentProvider = value ?? 'counter'),
                       title: const Text('Pay at counter'),
                       subtitle: const Text(
-                          'Cash, EFTPOS, Zeller or Square at pickup. '
-                          'Payment status: pending.'),
+                          'Cash, EFTPOS, Zeller or Square at pickup.',
+                          style: TextStyle(fontSize: 12)),
                     ),
                     RadioListTile<String>(
                       dense: true,
@@ -2193,32 +2203,23 @@ class _CustomerShellState extends State<CustomerShell> {
                       groupValue: paymentProvider,
                       onChanged: (value) => setSheetState(
                           () => paymentProvider = value ?? 'counter'),
-                      title: const Text('Stripe card - test mode'),
+                      title: const Text('Pay by card'),
                       subtitle: Text(stripeStatusLabel),
                     ),
                     if (paymentProvider == 'stripe') ...<Widget>[
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF3E8C8),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
+                      const Padding(
+                        padding: EdgeInsets.only(left: 4, bottom: 8),
                         child: Text(
-                          kIsWeb
-                              ? 'Pay securely inside Kisaan Foods. '
-                                  'Test AU Visa: 4000 0003 6000 0006, '
-                                  'any future expiry and CVC.'
-                              : 'You will go to the secure Stripe page '
-                                  'to pay. Test AU Visa: '
-                                  '4000 0003 6000 0006, any future '
-                                  'expiry and CVC.',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w700),
+                          'Test mode - AU Visa 4000 0003 6000 0006, '
+                          'any future expiry / CVC.',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF8A6D1A),
+                          ),
                         ),
                       ),
                       if (kIsWeb && checkoutAmountCents >= 50) ...<Widget>[
-                        const SizedBox(height: 12),
                         StripeEmbeddedPayment(
                           key: ValueKey<String>(
                               '$stripeOrderId-$checkoutAmountCents'),
@@ -2266,7 +2267,24 @@ class _CustomerShellState extends State<CustomerShell> {
                         ),
                       ],
                     ],
-                    const SizedBox(height: 8),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Container(
+                        decoration: const BoxDecoration(
+                          color: Colors.white,
+                          border: Border(
+                            top: BorderSide(color: Color(0xFFE8DCC0)),
+                          ),
+                        ),
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                        child: SafeArea(
+                          top: false,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
                     _totalRow('Items', store.cartTotal),
                     if (store.effectiveRedeemPoints > 0)
                       _totalRow(
@@ -2548,8 +2566,12 @@ class _CustomerShellState extends State<CustomerShell> {
                                       '${money(store.payableTotal)}',
                         ),
                       ),
-                    ),
-                  ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               ),
