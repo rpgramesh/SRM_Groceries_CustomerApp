@@ -130,12 +130,12 @@ class CategoryImageChip extends StatelessWidget {
     // Admin emoji style everywhere. categoryIconEmoji strips variation
     // selectors that trigger Flutter Web missing-Noto-glyph warnings.
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 240, minHeight: 36),
+      constraints: const BoxConstraints(maxWidth: 220, minHeight: 34),
       child: ChoiceChip(
         avatar: CircleAvatar(
-          radius: 12,
+          radius: 11,
           backgroundColor: Colors.white,
-          child: Text(categoryIconEmoji(category, emoji), style: const TextStyle(fontSize: 14, height: 1)),
+          child: Text(categoryIconEmoji(category, emoji), style: const TextStyle(fontSize: 13, height: 1)),
         ),
         label: Text(
           label ?? category,
@@ -144,6 +144,9 @@ class CategoryImageChip extends StatelessWidget {
         ),
         selected: selected,
         onSelected: onSelected,
+        labelStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+        labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         visualDensity: VisualDensity.compact,
       ),

@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -86,6 +87,9 @@ class _CustomerShellState extends State<CustomerShell> {
   String category = 'All';
   final SpeechToText _speech = SpeechToText();
   bool _listening = false;
+  final ScrollController _categoryScrollController = ScrollController();
+  final Map<String, GlobalKey> _categoryChipKeys = <String, GlobalKey>{};
+  String? _lastScrolledCategory;
 
 
   AppLabels get labels => store.labels;
@@ -93,6 +97,7 @@ class _CustomerShellState extends State<CustomerShell> {
   @override
   void dispose() {
     _speech.stop();
+    _categoryScrollController.dispose();
     _searchController.dispose();
     store.dispose();
     super.dispose();
@@ -800,18 +805,28 @@ class _CustomerShellState extends State<CustomerShell> {
     );
   }
 
+  /// One compact horizontal row of category chips (Home + Shop).
+  /// Saves the vertical space the old multi-row wrap used; every
+  /// category stays reachable by swiping sideways, and the selected
+  /// chip is scrolled into view when the selection changes.
   Widget _categoryChips() {
     final all = <String>['All', 'Favourites', ...store.activeCategoryNames];
-    // Wrap (not horizontal scroll) so a new category at the end, such as
-    // Vessels after Festival, is visible without swiping sideways.
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: <Widget>[
-          for (final name in all)
-            CategoryImageChip(
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollSelectedCategoryIntoView();
+    });
+    return SizedBox(
+      height: 42,
+      child: ListView.separated(
+        controller: _categoryScrollController,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+        itemCount: all.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 6),
+        itemBuilder: (context, index) {
+          final name = all[index];
+          return KeyedSubtree(
+            key: _categoryChipKeys.putIfAbsent(name, () => GlobalKey()),
+            child: CategoryImageChip(
               category: name,
               label: name == 'Favourites' ? labels.favourites : name,
               emoji: name == 'Favourites'
@@ -820,8 +835,37 @@ class _CustomerShellState extends State<CustomerShell> {
               selected: category == name,
               onSelected: (_) => setState(() => category = name),
             ),
-        ],
+          );
+        },
       ),
+    );
+  }
+
+  void _scrollSelectedCategoryIntoView() {
+    if (!mounted || _lastScrolledCategory == category) return;
+    _lastScrolledCategory = category;
+    if (!_categoryScrollController.hasClients) return;
+    final chipContext = _categoryChipKeys[category]?.currentContext;
+    final chipBox = chipContext?.findRenderObject();
+    if (chipBox is! RenderBox || !chipBox.hasSize) return;
+    final viewport = RenderAbstractViewport.of(chipBox);
+    if (viewport is! RenderBox) return;
+    final chipRect = chipBox.localToGlobal(Offset.zero) & chipBox.size;
+    final viewportRect =
+        viewport.localToGlobal(Offset.zero) & viewport.size;
+    if (chipRect.left >= viewportRect.left + 8 &&
+        chipRect.right <= viewportRect.right - 8) {
+      return; // Already fully visible; do not fight manual scrolling.
+    }
+    final position = _categoryScrollController.position;
+    final target = (position.pixels +
+            chipRect.center.dx -
+            viewportRect.center.dx)
+        .clamp(position.minScrollExtent, position.maxScrollExtent);
+    _categoryScrollController.animateTo(
+      target,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOut,
     );
   }
 
