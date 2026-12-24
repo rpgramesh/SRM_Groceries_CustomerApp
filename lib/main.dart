@@ -2566,6 +2566,7 @@ class _CustomerShellState extends State<CustomerShell> {
                                       '${money(store.payableTotal)}',
                         ),
                       ),
+                    ),
                             ],
                           ),
                         ),
