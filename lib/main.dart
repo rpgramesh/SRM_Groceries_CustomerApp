@@ -2574,7 +2574,6 @@ class _CustomerShellState extends State<CustomerShell> {
                   ),
                 ),
               ),
-              ),
             );
           },
         );
