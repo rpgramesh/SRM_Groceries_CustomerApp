@@ -5,7 +5,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -848,19 +847,14 @@ class _CustomerShellState extends State<CustomerShell> {
     final chipContext = _categoryChipKeys[category]?.currentContext;
     final chipBox = chipContext?.findRenderObject();
     if (chipBox is! RenderBox || !chipBox.hasSize) return;
-    final viewport = RenderAbstractViewport.of(chipBox);
-    if (viewport is! RenderBox) return;
     final chipRect = chipBox.localToGlobal(Offset.zero) & chipBox.size;
-    final viewportRect =
-        viewport.localToGlobal(Offset.zero) & viewport.size;
-    if (chipRect.left >= viewportRect.left + 8 &&
-        chipRect.right <= viewportRect.right - 8) {
+    // The chip row spans the full screen width.
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    if (chipRect.left >= 8 && chipRect.right <= screenWidth - 8) {
       return; // Already fully visible; do not fight manual scrolling.
     }
     final position = _categoryScrollController.position;
-    final target = (position.pixels +
-            chipRect.center.dx -
-            viewportRect.center.dx)
+    final target = (position.pixels + chipRect.center.dx - screenWidth / 2)
         .clamp(position.minScrollExtent, position.maxScrollExtent);
     _categoryScrollController.animateTo(
       target,
