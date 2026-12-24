@@ -1854,22 +1854,8 @@ class _CustomerShellState extends State<CustomerShell> {
         ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
             children: <Widget>[
-              Text(
-                '${labels.yourCart} - ${store.branch.name} pickup',
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                  color: kGreen,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '${store.branch.address} - ${store.branch.hoursLabel}',
-                style: const TextStyle(color: kMuted),
-              ),
-              const SizedBox(height: 12),
               Text(
                 labels.items,
                 style: TextStyle(
@@ -1878,7 +1864,7 @@ class _CustomerShellState extends State<CustomerShell> {
                   color: kGreen,
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               for (final item in items)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
