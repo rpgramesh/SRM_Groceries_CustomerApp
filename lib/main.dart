@@ -1,6 +1,9 @@
 // Kisaan Foods Customer app (separate app, package com.kisaanfoods.customer).
 // Run: flutter run -d chrome --web-port 7360
 
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -20,6 +23,7 @@ import 'product_thumb.dart';
 import 'sign_in_page.dart';
 import 'smart_features.dart';
 import 'store.dart';
+import 'stripe_embedded_payment.dart';
 import 'wallet_page.dart';
 
 Future<void> main() async {
@@ -160,10 +164,12 @@ class _CustomerShellState extends State<CustomerShell> {
   Future<void> _handleStripeReturn() async {
     final params = Uri.base.queryParameters;
     final sessionId = params['stripe_session_id'];
+    final paymentIntentId = params['payment_intent'];
     final cancelled = params['stripe_cancelled'] == '1';
-    if (sessionId == null && !cancelled) return;
+    if (sessionId == null && paymentIntentId == null && !cancelled) {
+      return;
+    }
     final prefs = await SharedPreferences.getInstance();
-    final pendingOrderId = prefs.getString('kisaan_stripe_pending_order');
     if (!mounted) return;
     if (cancelled) {
       await prefs.remove('kisaan_stripe_pending_order');
@@ -179,6 +185,158 @@ class _CustomerShellState extends State<CustomerShell> {
       goTo(3);
       return;
     }
+
+    // Embedded Payment Element return after bank authentication.
+    // The normal AU test-card path finishes inside checkout without
+    // leaving Kisaan Foods; this path only recreates or updates the
+    // order after the payment server verifies the PaymentIntent.
+    if (paymentIntentId != null && paymentIntentId.isNotEmpty) {
+      try {
+        final rawSnapshot =
+            prefs.getString('kisaan_stripe_embedded_pending');
+        Map<String, dynamic>? snapshot;
+        if (rawSnapshot != null && rawSnapshot.isNotEmpty) {
+          final decoded = jsonDecode(rawSnapshot);
+          if (decoded is Map<String, dynamic>) snapshot = decoded;
+        }
+        final orderId = snapshot?['orderId']?.toString() ??
+            prefs.getString('kisaan_stripe_pending_order');
+        if (orderId == null || orderId.isEmpty) {
+          throw StateError(
+              'Paid Stripe reference found, but the checkout details '
+              'are missing on this device. Please contact the store.');
+        }
+
+        ShopOrder? existingOrder;
+        for (final item in store.orders) {
+          if (item.id == orderId) existingOrder = item;
+        }
+        String? error;
+        if (existingOrder != null) {
+          error = await store.confirmStripePaymentIntentOrderPaid(
+            orderId: orderId,
+            paymentIntentId: paymentIntentId,
+          );
+        } else {
+          if (snapshot == null) {
+            throw StateError(
+                'Paid Stripe reference found, but the checkout details '
+                'are missing on this device. Please contact the store.');
+          }
+          final amountCents =
+              (snapshot['amountCents'] as num?)?.toInt() ?? 0;
+          error = await store.verifyEmbeddedStripePayment(
+            orderId: orderId,
+            paymentIntentId: paymentIntentId,
+            amountCents: amountCents,
+          );
+          if (error == null) {
+            // Firestore streams, auth and the persisted cart can take
+            // a moment after a full-page bank redirect. Wait briefly
+            // for the catalog/cart before recreating the paid order.
+            final branchId = snapshot['branchId']?.toString() ?? '';
+            if (branchId.isNotEmpty &&
+                branchId != store.selectedBranchId) {
+              await store.setBranch(branchId);
+            }
+            for (var attempt = 0; attempt < 20; attempt++) {
+              if (store.products.isNotEmpty && store.cart.isNotEmpty) {
+                break;
+              }
+              await Future<void>.delayed(
+                  const Duration(milliseconds: 500));
+              if (!mounted) return;
+            }
+            final rawCart = snapshot['cart'];
+            if (rawCart is Map) {
+              store.restoreCartSnapshot(<String, int>{
+                for (final entry in rawCart.entries)
+                  entry.key.toString():
+                      (entry.value as num?)?.toInt() ?? 0,
+              });
+            }
+            final promoCode = snapshot['promoCode']?.toString() ?? '';
+            if (promoCode.isNotEmpty) {
+              for (var attempt = 0;
+                  attempt < 20 && store.appliedPromo == null;
+                  attempt++) {
+                store.applyPromo(promoCode);
+                if (store.appliedPromo != null) break;
+                await Future<void>.delayed(
+                    const Duration(milliseconds: 500));
+                if (!mounted) return;
+              }
+            }
+            final giftCardCode =
+                snapshot['giftCardCode']?.toString() ?? '';
+            if (giftCardCode.isNotEmpty) {
+              for (var attempt = 0;
+                  attempt < 20 && store.appliedGiftCard == null;
+                  attempt++) {
+                for (final card in store.giftCards) {
+                  if (card.code.toUpperCase() ==
+                      giftCardCode.toUpperCase()) {
+                    store.applyGiftCard(card);
+                    break;
+                  }
+                }
+                if (store.appliedGiftCard != null) break;
+                await Future<void>.delayed(
+                    const Duration(milliseconds: 500));
+                if (!mounted) return;
+              }
+            }
+            store.setRedeemPoints(
+                (snapshot['redeemPoints'] as num?)?.toInt() ?? 0);
+            if ((store.payableTotal * 100).round() != amountCents) {
+              error = 'Stripe payment verified, but the restored cart '
+                  'total does not match. Please contact the store '
+                  'before placing another order.';
+            } else {
+              await store.placePickupOrder(
+                name: snapshot['name']?.toString() ?? 'Customer',
+                phone: snapshot['phone']?.toString() ?? '',
+                pickupTime:
+                    snapshot['pickupTime']?.toString() ?? 'Today',
+                paymentProvider: 'stripe',
+                paymentStatus: 'paid',
+                paymentReference: paymentIntentId,
+                stripePaymentIntentId: paymentIntentId,
+                substitutionPreference:
+                    snapshot['substitutionPreference']?.toString(),
+                orderId: orderId,
+              );
+            }
+          }
+        }
+        if (!mounted) return;
+        if (error == null) {
+          await prefs.remove('kisaan_stripe_embedded_pending');
+          await prefs.remove('kisaan_stripe_pending_order');
+          await prefs.remove('kisaan_stripe_pending_session');
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+                content:
+                    Text('Stripe test payment verified. Order paid.')),
+          );
+          goTo(3);
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(error)),
+          );
+        }
+      } catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Stripe verification failed: $error')),
+        );
+      }
+      return;
+    }
+
+    // Legacy/native hosted Checkout return.
+    final pendingOrderId = prefs.getString('kisaan_stripe_pending_order');
     if (sessionId == null || pendingOrderId == null) return;
     try {
       final error = await store.confirmStripeOrderPaid(
@@ -1837,7 +1995,7 @@ class _CustomerShellState extends State<CustomerShell> {
         const SizedBox(height:8), SizedBox(width:double.infinity,child:FilledButton(onPressed:() async=>_snack(await store.submitReview(_reviewRating,_reviewController.text)),child:const Text('Publish review'))),
       ]))),
       for(final r in store.reviews.take(10)) Card(child:ListTile(leading:const Icon(Icons.star,color:kGold),title:Text('${r.rating} stars - ${r.customerName}'),subtitle:Text('${r.text}${r.adminReply.isEmpty?'':'\nKisaan reply: ${r.adminReply}'}'))),
-      const Card(child:ListTile(leading:Icon(Icons.credit_card,color:kGold),title:Text('Saved payment methods'),subtitle:Text('Stripe hosted Checkout at checkout. Card numbers are never stored in this app.'))),
+      const Card(child:ListTile(leading:Icon(Icons.credit_card,color:kGold),title:Text('Saved payment methods'),subtitle:Text('Secure Stripe card form inside Kisaan Foods on web. Card numbers are never stored in this app.'))),
     ]);
   }
   Widget _totalRow(String label, double value,
@@ -1879,8 +2037,16 @@ class _CustomerShellState extends State<CustomerShell> {
     var paying = false;
     var substitution = store.substitutionPreference;
     String? paymentError;
+    final stripeOrderId =
+        'order-${DateTime.now().millisecondsSinceEpoch}';
+    final checkoutAmountCents = (store.payableTotal * 100).round();
+    final checkoutPayableTotal = checkoutAmountCents / 100;
+    StripeEmbeddedConfirm? embeddedConfirm;
+    var embeddedReady = false;
+    String? embeddedPaymentIntentId;
+    ShopOrder? paidStripeOrder;
 
-    final confirmed = await showModalBottomSheet<bool>(
+    final confirmed = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       builder: (sheetContext) {
@@ -1912,7 +2078,7 @@ class _CustomerShellState extends State<CustomerShell> {
                     Text(
                       'Pickup from ${store.branch.name}: '
                       '${store.branch.address}. Choose pay at counter '
-                      'or real Stripe test checkout.',
+                      'or pay by card inside Kisaan Foods.',
                       style: const TextStyle(color: kMuted),
                     ),
                     const SizedBox(height: 14),
@@ -2017,13 +2183,57 @@ class _CustomerShellState extends State<CustomerShell> {
                           color: const Color(0xFFF3E8C8),
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: const Text(
-                          'You will go to the secure Stripe page to pay. '
-                          'Test AU Visa: 4000 0003 6000 0006, any future '
-                          'expiry and CVC. Card numbers never enter this app.',
-                          style: TextStyle(fontWeight: FontWeight.w700),
+                        child: Text(
+                          kIsWeb
+                              ? 'Pay securely inside Kisaan Foods. '
+                                  'Test AU Visa: 4000 0003 6000 0006, '
+                                  'any future expiry and CVC.'
+                              : 'You will go to the secure Stripe page '
+                                  'to pay. Test AU Visa: '
+                                  '4000 0003 6000 0006, any future '
+                                  'expiry and CVC.',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w700),
                         ),
                       ),
+                      if (kIsWeb && checkoutAmountCents >= 50) ...<Widget>[
+                        const SizedBox(height: 12),
+                        StripeEmbeddedPayment(
+                          key: ValueKey<String>(
+                              '$stripeOrderId-$checkoutAmountCents'),
+                          createIntent: () =>
+                              store.createEmbeddedStripePaymentIntent(
+                            orderId: stripeOrderId,
+                            amountCents: checkoutAmountCents,
+                            customerName: nameController.text.trim(),
+                          ),
+                          onConfirmReady: (confirm) {
+                            embeddedConfirm = confirm;
+                          },
+                          onReadyChanged: (ready) {
+                            if (embeddedReady == ready) return;
+                            WidgetsBinding.instance
+                                .addPostFrameCallback((_) {
+                              if (sheetContext.mounted) {
+                                setSheetState(
+                                    () => embeddedReady = ready);
+                              }
+                            });
+                          },
+                          onIntentCreated: (paymentIntentId) {
+                            embeddedPaymentIntentId = paymentIntentId;
+                          },
+                          onError: (message) {
+                            WidgetsBinding.instance
+                                .addPostFrameCallback((_) {
+                              if (sheetContext.mounted) {
+                                setSheetState(
+                                    () => paymentError = message);
+                              }
+                            });
+                          },
+                        ),
+                      ],
                       if (paymentError != null) ...<Widget>[
                         const SizedBox(height: 8),
                         Text(
@@ -2059,7 +2269,11 @@ class _CustomerShellState extends State<CustomerShell> {
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton(
-                        onPressed: paying
+                        onPressed: paying ||
+                                (paymentProvider == 'stripe' &&
+                                    kIsWeb &&
+                                    checkoutAmountCents >= 50 &&
+                                    !embeddedReady)
                             ? null
                             : () async {
                                 if (!(formKey.currentState?.validate() ??
@@ -2067,7 +2281,7 @@ class _CustomerShellState extends State<CustomerShell> {
                                   return;
                                 }
                                 if (paymentProvider != 'stripe') {
-                                  Navigator.of(sheetContext).pop(true);
+                                  Navigator.of(sheetContext).pop('counter');
                                   return;
                                 }
                                 if (store.payableTotal < 0.50) {
@@ -2076,13 +2290,146 @@ class _CustomerShellState extends State<CustomerShell> {
                                       'Use pay at counter for this order.');
                                   return;
                                 }
+                                if (kIsWeb &&
+                                    (embeddedConfirm == null ||
+                                        !embeddedReady)) {
+                                  setSheetState(() => paymentError =
+                                      'Secure card form is still loading. '
+                                      'Wait a moment, then tap Pay again.');
+                                  return;
+                                }
                                 setSheetState(() {
                                   paying = true;
                                   paymentError = null;
                                 });
                                 try {
-                                  final orderId =
-                                      'order-${DateTime.now().millisecondsSinceEpoch}';
+                                  final orderId = stripeOrderId;
+                                  if (kIsWeb) {
+                                    final amountCents =
+                                        checkoutAmountCents;
+                                    final origin = Uri.base.scheme
+                                            .startsWith('http')
+                                        ? Uri.base.origin
+                                        : 'https://groceriescustomerapp.vercel.app';
+                                    final prefs =
+                                        await SharedPreferences
+                                            .getInstance();
+                                    await prefs.setString(
+                                      'kisaan_stripe_embedded_pending',
+                                      jsonEncode(<String, dynamic>{
+                                        'orderId': orderId,
+                                        'paymentIntentId':
+                                            embeddedPaymentIntentId,
+                                        'amountCents': amountCents,
+                                        'branchId':
+                                            store.selectedBranchId,
+                                        'name':
+                                            nameController.text.trim(),
+                                        'phone':
+                                            phoneController.text.trim(),
+                                        'pickupTime': selectedSlot,
+                                        'substitutionPreference':
+                                            substitution,
+                                        'cart': Map<String, int>.from(
+                                            store.cart),
+                                        'promoCode':
+                                            store.appliedPromo?.code,
+                                        'giftCardCode':
+                                            store.appliedGiftCard?.code,
+                                        'redeemPoints':
+                                            store.effectiveRedeemPoints,
+                                      }),
+                                    );
+                                    final result =
+                                        await embeddedConfirm!(
+                                      returnUrl:
+                                          '$origin/?stripe_embedded_return=1',
+                                      customerName:
+                                          nameController.text.trim(),
+                                      customerEmail:
+                                          store.user?.email ?? '',
+                                    );
+                                    final paymentIntentId =
+                                        result['paymentIntentId']
+                                                ?.toString() ??
+                                            embeddedPaymentIntentId ??
+                                            '';
+                                    final status =
+                                        result['status']?.toString() ??
+                                            '';
+                                    if (paymentIntentId.isEmpty) {
+                                      throw StateError(
+                                          'Stripe payment reference was not returned.');
+                                    }
+                                    if (status == 'processing' ||
+                                        status == 'requires_action') {
+                                      paidStripeOrder =
+                                          await store.placePickupOrder(
+                                        name: nameController.text
+                                            .trim(),
+                                        phone: phoneController.text
+                                            .trim(),
+                                        pickupTime: selectedSlot,
+                                        paymentProvider: 'stripe',
+                                        paymentStatus: 'pending',
+                                        paymentReference:
+                                            paymentIntentId,
+                                        stripePaymentIntentId:
+                                            paymentIntentId,
+                                        substitutionPreference:
+                                            substitution,
+                                        orderId: orderId,
+                                      );
+                                      await prefs.setString(
+                                          'kisaan_stripe_pending_order',
+                                          orderId);
+                                      if (sheetContext.mounted) {
+                                        Navigator.of(sheetContext)
+                                            .pop('stripe_paid');
+                                      }
+                                      return;
+                                    }
+                                    if (status != 'succeeded') {
+                                      await prefs.remove(
+                                          'kisaan_stripe_embedded_pending');
+                                      throw StateError(
+                                          'Payment was not completed. Status: $status.');
+                                    }
+                                    final verifyError = await store
+                                        .verifyEmbeddedStripePayment(
+                                      orderId: orderId,
+                                      paymentIntentId:
+                                          paymentIntentId,
+                                      amountCents: amountCents,
+                                    );
+                                    if (verifyError != null) {
+                                      throw StateError(verifyError);
+                                    }
+                                    paidStripeOrder =
+                                        await store.placePickupOrder(
+                                      name:
+                                          nameController.text.trim(),
+                                      phone:
+                                          phoneController.text.trim(),
+                                      pickupTime: selectedSlot,
+                                      paymentProvider: 'stripe',
+                                      paymentStatus: 'paid',
+                                      paymentReference:
+                                          paymentIntentId,
+                                      stripePaymentIntentId:
+                                          paymentIntentId,
+                                      substitutionPreference:
+                                          substitution,
+                                      orderId: orderId,
+                                    );
+                                    await prefs.remove(
+                                        'kisaan_stripe_embedded_pending');
+                                    if (sheetContext.mounted) {
+                                      Navigator.of(sheetContext)
+                                          .pop('stripe_paid');
+                                    }
+                                    return;
+                                  }
                                   final origin =
                                       Uri.base.scheme.startsWith('http')
                                           ? Uri.base.origin
@@ -2132,19 +2479,33 @@ class _CustomerShellState extends State<CustomerShell> {
                                         'Could not open the Stripe page.');
                                   }
                                 } catch (error) {
+                                  if (kIsWeb &&
+                                      paidStripeOrder == null) {
+                                    final prefs =
+                                        await SharedPreferences
+                                            .getInstance();
+                                    await prefs.remove(
+                                        'kisaan_stripe_embedded_pending');
+                                  }
                                   if (sheetContext.mounted) {
                                     setSheetState(() {
                                       paying = false;
-                                      paymentError = '$error';
+                                      paymentError =
+                                          '$error'.replaceFirst(
+                                              'Bad state: ', '');
                                     });
                                   }
                                 }
                               },
                         child: Text(
                           paying
-                              ? 'Opening secure Stripe page...'
+                              ? kIsWeb
+                                  ? 'Processing secure payment...'
+                                  : 'Opening secure Stripe page...'
                               : paymentProvider == 'stripe'
-                                  ? 'Pay ${money(store.payableTotal)} with Stripe test'
+                                  ? kIsWeb && checkoutAmountCents >= 50 && !embeddedReady
+                                      ? 'Loading secure card form...'
+                                      : 'Pay ${money(checkoutPayableTotal)} with Stripe test'
                                   : 'Place pickup order - '
                                       '${money(store.payableTotal)}',
                         ),
@@ -2160,16 +2521,20 @@ class _CustomerShellState extends State<CustomerShell> {
       },
     );
 
-    if (confirmed != true || !mounted) return;
-    final order = await store.placePickupOrder(
-      name: nameController.text.trim(),
-      phone: phoneController.text.trim(),
-      pickupTime: selectedSlot,
-      paymentProvider: 'counter',
-      paymentStatus: 'pending',
-      substitutionPreference: substitution,
-    );
-    if (!mounted) return;
+    if (confirmed == null || !mounted) return;
+    ShopOrder? order = paidStripeOrder;
+    if (confirmed == 'counter') {
+      order = await store.placePickupOrder(
+        name: nameController.text.trim(),
+        phone: phoneController.text.trim(),
+        pickupTime: selectedSlot,
+        paymentProvider: 'counter',
+        paymentStatus: 'pending',
+        substitutionPreference: substitution,
+      );
+    }
+    if (order == null || !mounted) return;
+    final placedOrder = order;
     await showDialog<void>(
       context: context,
       builder: (dialogContext) {
@@ -2177,21 +2542,21 @@ class _CustomerShellState extends State<CustomerShell> {
           icon: const Icon(Icons.check_circle, color: kGreen, size: 48),
           title: const Text('Order placed'),
           content: Text(
-            'Pickup code: ${order.pickupCode}\n'
-            'Branch: ${order.branchName}\n'
-            '${order.branchAddress}\n'
-            'Pickup: ${order.pickupTime}\n'
-            'Payment: ${order.paymentMethod} - '
-            '${order.paymentStatusLabel}\n'
-            'Total: ${money(order.total)}\n'
+            'Pickup code: ${placedOrder.pickupCode}\n'
+            'Branch: ${placedOrder.branchName}\n'
+            '${placedOrder.branchAddress}\n'
+            'Pickup: ${placedOrder.pickupTime}\n'
+            'Payment: ${placedOrder.paymentMethod} - '
+            '${placedOrder.paymentStatusLabel}\n'
+            'Total: ${money(placedOrder.total)}\n'
             '${labels.substitutionTitle}: '
-            '${labels.substitutionLabel(order.substitutionPreference)}\n'
-            '${order.promoDiscount > 0 ? 'Promo ${order.promoCode}: -${money(order.promoDiscount)}\n' : ''}'
-            '${order.giftCardAmount > 0 ? 'Gift card ${order.giftCardCode}: -${money(order.giftCardAmount)}\n' : ''}'
-            '${order.loyaltyPointsRedeemed > 0 ? 'Points redeemed: ${order.loyaltyPointsRedeemed} (-${money(order.loyaltyDiscount)})\n' : ''}'
-            '${order.loyaltyPointsEarned > 0 ? 'Points to earn on pickup: about ${order.loyaltyPointsEarned}\n' : ''}'
+            '${labels.substitutionLabel(placedOrder.substitutionPreference)}\n'
+            '${placedOrder.promoDiscount > 0 ? 'Promo ${placedOrder.promoCode}: -${money(placedOrder.promoDiscount)}\n' : ''}'
+            '${placedOrder.giftCardAmount > 0 ? 'Gift card ${placedOrder.giftCardCode}: -${money(placedOrder.giftCardAmount)}\n' : ''}'
+            '${placedOrder.loyaltyPointsRedeemed > 0 ? 'Points redeemed: ${placedOrder.loyaltyPointsRedeemed} (-${money(placedOrder.loyaltyDiscount)})\n' : ''}'
+            '${placedOrder.loyaltyPointsEarned > 0 ? 'Points to earn on pickup: about ${placedOrder.loyaltyPointsEarned}\n' : ''}'
             '\n'
-            'Show the pickup code at Kisaan Foods, ${order.branchName}.',
+            'Show the pickup code at Kisaan Foods, ${placedOrder.branchName}.',
           ),
           actions: <Widget>[
             FilledButton(

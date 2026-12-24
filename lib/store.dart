@@ -932,6 +932,17 @@ class CustomerStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Restore the exact cart quantities saved before an embedded
+  /// Stripe bank-authentication redirect. Used only to recreate the
+  /// paid order after the server verifies that PaymentIntent.
+  void restoreCartSnapshot(Map<String, int> snapshot) {
+    cart
+      ..clear()
+      ..addAll(snapshot);
+    _persistCart();
+    notifyListeners();
+  }
+
   /// Re-add an order's available items (capped at branch stock).
   /// Returns how many distinct items were added.
   int reorder(ShopOrder order) {
@@ -1279,8 +1290,142 @@ class CustomerStore extends ChangeNotifier {
     return headers;
   }
 
+  /// Create a real Stripe TEST PaymentIntent for the embedded Stripe
+  /// Payment Element inside the Kisaan website. The card form is a
+  /// Stripe iframe; card numbers never enter Flutter or Firestore.
+  Future<Map<String, dynamic>> createEmbeddedStripePaymentIntent({
+    required String orderId,
+    required int amountCents,
+    String customerName = '',
+  }) async {
+    final headers = await _paymentHeaders();
+    headers['Idempotency-Key'] =
+        'kisaan-embedded-$orderId-$amountCents';
+    final response = await http
+        .post(
+          Uri.parse(
+              '$kPaymentServerBaseUrl/create-embedded-payment-intent'),
+          headers: headers,
+          body: jsonEncode(<String, dynamic>{
+            'orderId': orderId,
+            'amountCents': amountCents,
+            'branchId': selectedBranchId,
+            'customerEmail': user?.email ?? '',
+            'customerName': customerName,
+          }),
+        )
+        .timeout(const Duration(seconds: 30));
+    final decoded = jsonDecode(response.body);
+    final data = decoded is Map<String, dynamic>
+        ? decoded
+        : <String, dynamic>{};
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError(data['error']?.toString() ??
+          'Embedded Stripe payment could not start.');
+    }
+    return data;
+  }
+
+  /// Verify an embedded PaymentIntent with Stripe through the server
+  /// before creating or marking any order paid.
+  Future<Map<String, dynamic>> verifyStripePaymentIntent(
+      String paymentIntentId) async {
+    final response = await http
+        .get(
+          Uri.parse(
+              '$kPaymentServerBaseUrl/payment-intent/${Uri.encodeComponent(paymentIntentId)}'),
+          headers: await _paymentHeaders(),
+        )
+        .timeout(const Duration(seconds: 30));
+    final decoded = jsonDecode(response.body);
+    final data = decoded is Map<String, dynamic>
+        ? decoded
+        : <String, dynamic>{};
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError(data['error']?.toString() ??
+          'Stripe payment could not be verified.');
+    }
+    return data;
+  }
+
+  /// Check a verified embedded payment matches this checkout. Returns
+  /// an error message, or null when it is safe to create the paid
+  /// order. This never trusts the browser success callback alone.
+  Future<String?> verifyEmbeddedStripePayment({
+    required String orderId,
+    required String paymentIntentId,
+    required int amountCents,
+  }) async {
+    final verified = await verifyStripePaymentIntent(paymentIntentId);
+    if (verified['paid'] != true) {
+      return 'Stripe payment is not completed yet. '
+          'Status: ${verified['status'] ?? 'unknown'}.';
+    }
+    if (verified['orderId']?.toString() != orderId) {
+      return 'Stripe payment does not match this order.';
+    }
+    final amountTotal = (verified['amountTotal'] as num?)?.toInt();
+    if (amountTotal != amountCents) {
+      return 'Stripe paid amount does not match the order total.';
+    }
+    if (verified['currency']?.toString().toLowerCase() != 'aud') {
+      return 'Stripe payment currency does not match this order.';
+    }
+    return null;
+  }
+
+  /// Mark an existing pending order paid after embedded-payment
+  /// server verification. Used when a bank authentication redirect
+  /// returns after a pending order was already created.
+  Future<String?> confirmStripePaymentIntentOrderPaid({
+    required String orderId,
+    required String paymentIntentId,
+  }) async {
+    ShopOrder? order;
+    for (final item in orders) {
+      if (item.id == orderId) order = item;
+    }
+    final amountCents =
+        order == null ? null : (order.total * 100).round();
+    final verified = await verifyStripePaymentIntent(paymentIntentId);
+    if (verified['paid'] != true) {
+      return 'Stripe payment is not completed yet. '
+          'Status: ${verified['status'] ?? 'unknown'}.';
+    }
+    if (verified['orderId']?.toString() != orderId) {
+      return 'Stripe payment does not match this order.';
+    }
+    final amountTotal = (verified['amountTotal'] as num?)?.toInt();
+    if (amountCents != null && amountTotal != amountCents) {
+      return 'Stripe paid amount does not match the order total.';
+    }
+    if (order != null) {
+      order.paymentStatus = 'paid';
+      order.paymentReference = paymentIntentId;
+      order.stripePaymentIntentId = paymentIntentId;
+      order.amountPaid = order.total;
+      order.paymentUpdatedAt = DateTime.now();
+      await _saveLocalOrders();
+    }
+    if (kFirebaseConfigured) {
+      await FirebaseFirestore.instance.collection('orders').doc(orderId).set(
+        <String, dynamic>{
+          'paymentStatus': 'paid',
+          'paymentReference': paymentIntentId,
+          'stripePaymentIntentId': paymentIntentId,
+          'amountPaid': order?.total,
+          'paymentUpdatedAt': DateTime.now().toIso8601String(),
+        },
+        SetOptions(merge: true),
+      );
+    }
+    notifyListeners();
+    return null;
+  }
+
   /// Create a real Stripe TEST hosted Checkout session on the Kisaan
-  /// payment server. Card entry happens on Stripe, never in this app.
+  /// payment server. This is now the native-app fallback; the website
+  /// uses the embedded Payment Element above.
   Future<Map<String, dynamic>> createStripeCheckoutSession({
     required String orderId,
     required int amountCents,
