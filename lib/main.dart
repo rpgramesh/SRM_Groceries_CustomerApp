@@ -2269,7 +2269,7 @@ class _CustomerShellState extends State<CustomerShell> {
                           : 'Enter a 10-digit Australian mobile '
                               'starting with 04',
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 10),
                     Text(
                       'Pickup time - ${store.branch.name} '
                       '${Branch.hourLabel(store.settings.openHour)}-'
@@ -2277,8 +2277,9 @@ class _CustomerShellState extends State<CustomerShell> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 14,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w800,
+                        height: 1.1,
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -2286,40 +2287,53 @@ class _CustomerShellState extends State<CustomerShell> {
                       crossAxisCount: 3,
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
-                      mainAxisSpacing: 6,
-                      crossAxisSpacing: 6,
-                      childAspectRatio: 2.75,
+                      mainAxisSpacing: 8,
+                      crossAxisSpacing: 8,
+                      mainAxisExtent: 40,
                       children: <Widget>[
                         for (final slot in slots.take(9))
-                          ChoiceChip(
-                            label: SizedBox(
-                              width: double.infinity,
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  _compactPickupSlotLabel(slot),
-                                  maxLines: 1,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
+                          Material(
+                            color: selectedSlot == slot
+                                ? kGreen
+                                : Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(20),
+                              side: BorderSide(
+                                color: selectedSlot == slot
+                                    ? kGreen
+                                    : const Color(0xFFE3D5B8),
+                              ),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () =>
+                                  setSheetState(() => selectedSlot = slot),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 4),
+                                child: Center(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      _compactPickupSlotLabel(slot),
+                                      maxLines: 1,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: selectedSlot == slot
+                                            ? Colors.white
+                                            : kGreen,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                            labelPadding: EdgeInsets.zero,
-                            padding:
-                                const EdgeInsets.symmetric(horizontal: 4),
-                            visualDensity: VisualDensity.compact,
-                            materialTapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
-                            selected: selectedSlot == slot,
-                            onSelected: (_) =>
-                                setSheetState(() => selectedSlot = slot),
                           ),
                       ],
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 12),
                     Text(
                       labels.substitutionTitle,
                       style: const TextStyle(fontWeight: FontWeight.w900),
