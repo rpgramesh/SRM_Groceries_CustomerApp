@@ -66,6 +66,90 @@ class KisaanCustomerApp extends StatelessWidget {
   }
 }
 
+String normalizeAuMobile(String value) {
+  var digits = value.replaceAll(RegExp(r'\D'), '');
+  if (digits.startsWith('610') && digits.length == 12) {
+    digits = digits.substring(2);
+  } else if (digits.startsWith('61') && digits.length == 11) {
+    digits = '0${digits.substring(2)}';
+  }
+  return digits;
+}
+
+String formatAuMobile(String value) {
+  final digits = normalizeAuMobile(value);
+  final capped = digits.length > 10 ? digits.substring(0, 10) : digits;
+  if (capped.length <= 4) return capped;
+  if (capped.length <= 7) {
+    return '${capped.substring(0, 4)} ${capped.substring(4)}';
+  }
+  return '${capped.substring(0, 4)} ${capped.substring(4, 7)} '
+      '${capped.substring(7)}';
+}
+
+bool isValidAuMobile(String value) {
+  return RegExp(r'^04\d{8}$').hasMatch(normalizeAuMobile(value));
+}
+
+/// Australian mobile entry: 04xx xxx xxx (10 digits), or
+/// +61 4xx xxx xxx which is normalised to the 04 form on submit.
+class AuMobileInputFormatter extends TextInputFormatter {
+  const AuMobileInputFormatter();
+
+  static String _group(String digits, List<int> groupSizes) {
+    final parts = <String>[];
+    var start = 0;
+    for (final size in groupSizes) {
+      if (start >= digits.length) break;
+      final end = start + size > digits.length ? digits.length : start + size;
+      parts.add(digits.substring(start, end));
+      start = end;
+    }
+    if (start < digits.length) parts.add(digits.substring(start));
+    return parts.join(' ');
+  }
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final raw = newValue.text.trimLeft();
+    final hasPlus = raw.startsWith('+');
+    var digits = raw.replaceAll(RegExp(r'\D'), '');
+    String text;
+    if (hasPlus) {
+      if (digits.startsWith('61')) {
+        var subscriber = digits.length > 2 ? digits.substring(2) : '';
+        if (subscriber.startsWith('0')) {
+          subscriber = subscriber.substring(1);
+        }
+        if (subscriber.length > 9) {
+          subscriber = subscriber.substring(0, 9);
+        }
+        text = subscriber.isEmpty
+            ? '+61'
+            : '+61 ${_group(subscriber, const <int>[3, 3, 3])}';
+      } else {
+        if (digits.length > 11) digits = digits.substring(0, 11);
+        text = '+$digits';
+      }
+    } else {
+      if (digits.startsWith('610') && digits.length > 10) {
+        digits = digits.substring(2);
+      } else if (digits.startsWith('61') && digits.length > 10) {
+        digits = '0${digits.substring(2)}';
+      }
+      if (digits.length > 10) digits = digits.substring(0, 10);
+      text = _group(digits, const <int>[4, 3, 3]);
+    }
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+}
+
 class CustomerShell extends StatefulWidget {
   const CustomerShell({super.key});
 
@@ -2099,10 +2183,13 @@ class _CustomerShellState extends State<CustomerShell> {
           ? savedContact.name
           : store.user?.displayName ?? '',
     );
+    final initialPhone = savedContact.phone.isNotEmpty
+        ? savedContact.phone
+        : store.user?.phoneNumber ?? '';
     final phoneController = TextEditingController(
-      text: savedContact.phone.isNotEmpty
-          ? savedContact.phone
-          : store.user?.phoneNumber ?? '',
+      text: initialPhone.trim().startsWith('+61')
+          ? initialPhone.trim()
+          : formatAuMobile(initialPhone),
     );
     final slots = _pickupSlots();
     var selectedSlot = slots.isEmpty ? 'Today 6:30 pm' : slots.first;
@@ -2124,6 +2211,7 @@ class _CustomerShellState extends State<CustomerShell> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: 680),
       backgroundColor: kCream,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -2147,7 +2235,7 @@ class _CustomerShellState extends State<CustomerShell> {
                     children: <Widget>[
                       Flexible(
                         child: SingleChildScrollView(
-                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                          padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2178,13 +2266,22 @@ class _CustomerShellState extends State<CustomerShell> {
                     TextFormField(
                       controller: phoneController,
                       keyboardType: TextInputType.phone,
+                      textInputAction: TextInputAction.done,
+                      autofillHints: const <String>[
+                        AutofillHints.telephoneNumber,
+                      ],
+                      inputFormatters: const <TextInputFormatter>[
+                        AuMobileInputFormatter(),
+                      ],
                       decoration: const InputDecoration(
                         labelText: 'Mobile number',
+                        hintText: '04xx xxx xxx',
+                        helperText: 'Australian mobile - 10 digits',
                       ),
-                      validator: (value) =>
-                          (value == null || value.trim().length < 8)
-                              ? 'Enter a valid mobile number'
-                              : null,
+                      validator: (value) => isValidAuMobile(value ?? '')
+                          ? null
+                          : 'Enter a 10-digit Australian mobile '
+                              'starting with 04',
                     ),
                     const SizedBox(height: 14),
                     Text(
@@ -2268,7 +2365,8 @@ class _CustomerShellState extends State<CustomerShell> {
                     const SizedBox(height: 8),
                     RadioListTile<String>(
                       dense: true,
-                      contentPadding: EdgeInsets.zero,
+                      contentPadding:
+                          const EdgeInsets.only(left: 2, right: 8),
                       value: 'counter',
                       groupValue: paymentProvider,
                       onChanged: (value) => setSheetState(
@@ -2280,7 +2378,8 @@ class _CustomerShellState extends State<CustomerShell> {
                     ),
                     RadioListTile<String>(
                       dense: true,
-                      contentPadding: EdgeInsets.zero,
+                      contentPadding:
+                          const EdgeInsets.only(left: 2, right: 8),
                       value: 'stripe',
                       groupValue: paymentProvider,
                       onChanged: (value) => setSheetState(
@@ -2360,7 +2459,7 @@ class _CustomerShellState extends State<CustomerShell> {
                             top: BorderSide(color: Color(0xFFE8DCC0)),
                           ),
                         ),
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
                         child: SafeArea(
                           top: false,
                           child: Column(
@@ -2401,6 +2500,16 @@ class _CustomerShellState extends State<CustomerShell> {
                                     false)) {
                                   return;
                                 }
+                                // Store/save one consistent AU format,
+                                // including +61 numbers entered above.
+                                final normalizedPhone =
+                                    formatAuMobile(phoneController.text);
+                                phoneController.value = TextEditingValue(
+                                  text: normalizedPhone,
+                                  selection: TextSelection.collapsed(
+                                    offset: normalizedPhone.length,
+                                  ),
+                                );
                                 if (paymentProvider != 'stripe') {
                                   Navigator.of(sheetContext).pop('counter');
                                   return;
