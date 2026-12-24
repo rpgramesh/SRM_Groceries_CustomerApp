@@ -172,17 +172,38 @@ class _CustomerShellState extends State<CustomerShell> {
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
     if (cancelled) {
-      await prefs.remove('kisaan_stripe_pending_order');
-      await prefs.remove('kisaan_stripe_pending_session');
+      final pendingOrderId =
+          prefs.getString('kisaan_stripe_pending_order');
+      var message = 'Stripe payment cancelled. Your order is '
+          'not paid; pay at counter or try Stripe again.';
+      if (pendingOrderId != null && pendingOrderId.isNotEmpty) {
+        // Local orders / Firestore stream may still be loading
+        // after the full-page Stripe redirect.
+        for (var attempt = 0; attempt < 10; attempt++) {
+          if (store.orders
+              .any((item) => item.id == pendingOrderId)) {
+            break;
+          }
+          await Future<void>.delayed(
+              const Duration(milliseconds: 500));
+          if (!mounted) return;
+        }
+        message = await store
+            .restoreUnpaidOrderDeductions(pendingOrderId);
+      }
+      if (!message.startsWith('Could not')) {
+        await prefs.remove('kisaan_stripe_pending_order');
+        await prefs.remove('kisaan_stripe_pending_session');
+        await prefs.remove('kisaan_stripe_embedded_pending');
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-              'Stripe payment cancelled. Your order is not paid; '
-              'pay at counter or try Stripe again from Orders.'),
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 10),
         ),
       );
-      goTo(3);
+      goTo(store.cart.isNotEmpty ? 2 : 3);
       return;
     }
 
@@ -2363,29 +2384,34 @@ class _CustomerShellState extends State<CustomerShell> {
                                     }
                                     if (status == 'processing' ||
                                         status == 'requires_action') {
-                                      paidStripeOrder =
-                                          await store.placePickupOrder(
-                                        name: nameController.text
-                                            .trim(),
-                                        phone: phoneController.text
-                                            .trim(),
-                                        pickupTime: selectedSlot,
-                                        paymentProvider: 'stripe',
-                                        paymentStatus: 'pending',
-                                        paymentReference:
-                                            paymentIntentId,
-                                        stripePaymentIntentId:
-                                            paymentIntentId,
-                                        substitutionPreference:
-                                            substitution,
-                                        orderId: orderId,
-                                      );
+                                      // Not paid yet: do NOT place
+                                      // the order, clear the cart
+                                      // or deduct gift/loyalty/
+                                      // promo. The embedded
+                                      // snapshot stays saved so a
+                                      // bank-authentication return
+                                      // can recreate the order
+                                      // only after the server
+                                      // verifies payment.
                                       await prefs.setString(
                                           'kisaan_stripe_pending_order',
                                           orderId);
                                       if (sheetContext.mounted) {
-                                        Navigator.of(sheetContext)
-                                            .pop('stripe_paid');
+                                        setSheetState(() {
+                                          paying = false;
+                                          paymentError =
+                                              'Stripe is still '
+                                              'processing / bank '
+                                              'authentication is not '
+                                              'finished (status: '
+                                              '$status). Order NOT '
+                                              'placed yet and no gift '
+                                              'card, points or promo '
+                                              'were deducted - your '
+                                              'cart is kept. Finish '
+                                              'bank authentication, '
+                                              'then tap Pay again.';
+                                        });
                                       }
                                       return;
                                     }
@@ -2393,7 +2419,13 @@ class _CustomerShellState extends State<CustomerShell> {
                                       await prefs.remove(
                                           'kisaan_stripe_embedded_pending');
                                       throw StateError(
-                                          'Payment was not completed. Status: $status.');
+                                          'Payment was not completed '
+                                          '(status: $status). No '
+                                          'order placed; your cart, '
+                                          'gift card, points and '
+                                          'promo are kept. Try '
+                                          'another card or pay at '
+                                          'counter.');
                                     }
                                     final verifyError = await store
                                         .verifyEmbeddedStripePayment(
@@ -2475,8 +2507,14 @@ class _CustomerShellState extends State<CustomerShell> {
                                     webOnlyWindowName: '_self',
                                   );
                                   if (!launched) {
+                                    await store
+                                        .restoreUnpaidOrderDeductions(
+                                            order.id);
                                     throw StateError(
-                                        'Could not open the Stripe page.');
+                                        'Could not open the Stripe '
+                                        'page. Order cancelled and '
+                                        'gift card, points, promo '
+                                        'and cart restored.');
                                   }
                                 } catch (error) {
                                   if (kIsWeb &&
@@ -2524,14 +2562,27 @@ class _CustomerShellState extends State<CustomerShell> {
     if (confirmed == null || !mounted) return;
     ShopOrder? order = paidStripeOrder;
     if (confirmed == 'counter') {
-      order = await store.placePickupOrder(
-        name: nameController.text.trim(),
-        phone: phoneController.text.trim(),
-        pickupTime: selectedSlot,
-        paymentProvider: 'counter',
-        paymentStatus: 'pending',
-        substitutionPreference: substitution,
-      );
+      try {
+        order = await store.placePickupOrder(
+          name: nameController.text.trim(),
+          phone: phoneController.text.trim(),
+          pickupTime: selectedSlot,
+          paymentProvider: 'counter',
+          paymentStatus: 'pending',
+          substitutionPreference: substitution,
+        );
+      } catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+                '$error'.replaceFirst('Bad state: ', '')),
+            duration: const Duration(seconds: 10),
+          ),
+        );
+        goTo(2);
+        return;
+      }
     }
     if (order == null || !mounted) return;
     final placedOrder = order;
@@ -2540,7 +2591,11 @@ class _CustomerShellState extends State<CustomerShell> {
       builder: (dialogContext) {
         return AlertDialog(
           icon: const Icon(Icons.check_circle, color: kGreen, size: 48),
-          title: const Text('Order placed'),
+          title: Text(
+              placedOrder.paymentProvider == 'stripe' &&
+                      placedOrder.paymentStatus != 'paid'
+                  ? 'Order placed - payment pending'
+                  : 'Order placed'),
           content: Text(
             'Pickup code: ${placedOrder.pickupCode}\n'
             'Branch: ${placedOrder.branchName}\n'

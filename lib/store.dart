@@ -626,6 +626,14 @@ class CustomerStore extends ChangeNotifier {
   double get giftCardDiscount {
     final after = cartTotal - promoDiscount - loyaltyDiscount;
     if (appliedGiftCard == null || !appliedGiftCard!.usable || after <= 0) return 0;
+    // A branch-specific gift card gives no discount at another
+    // branch, even if it was applied before switching branch.
+    final giftBranch = appliedGiftCard!.branchId.trim().toLowerCase();
+    if (giftBranch.isNotEmpty &&
+        giftBranch != 'both' &&
+        giftBranch != selectedBranchId) {
+      return 0;
+    }
     return appliedGiftCard!.balance > after ? after : appliedGiftCard!.balance;
   }
   String get myReferralCode {
@@ -674,7 +682,19 @@ class CustomerStore extends ChangeNotifier {
     return 'Promo code not found.$hint Active codes: ${active.join(', ')}. Tap a code chip to fill it exactly.';
   }
   void removePromo(){appliedPromo=null;notifyListeners();}
-  String applyGiftCard(GiftCard card){ if(!card.usable) return 'Gift card has no balance or is disabled.'; appliedGiftCard=card; notifyListeners(); return 'Gift card applied: ${money(card.balance)} balance.'; }
+  String applyGiftCard(GiftCard card) {
+    if (!card.usable) return 'Gift card has no balance or is disabled.';
+    final giftBranch = card.branchId.trim().toLowerCase();
+    if (giftBranch.isNotEmpty &&
+        giftBranch != 'both' &&
+        giftBranch != selectedBranchId) {
+      return 'This gift card is for ${branchById(giftBranch).name} '
+          'only. Switch branch to use it, or remove it here.';
+    }
+    appliedGiftCard = card;
+    notifyListeners();
+    return 'Gift card applied: ${money(card.balance)} balance.';
+  }
   void removeGiftCard(){appliedGiftCard=null;notifyListeners();}
   Future<String> buyGiftCardTest(double amount,String recipient) async {
     if (kFirebaseConfigured && user == null) return 'Sign in to buy a gift card.';
@@ -972,6 +992,78 @@ class CustomerStore extends ChangeNotifier {
     String? substitutionPreference,
     String? orderId,
   }) async {
+    // Idempotency: the same orderId must never deduct gift card,
+    // loyalty points or promo use twice (double tap, Stripe bank
+    // redirect return, or retry after an ambiguous failure).
+    if (orderId != null && orderId.isNotEmpty) {
+      ShopOrder? existing;
+      for (final item in orders) {
+        if (item.id == orderId) existing = item;
+      }
+      if (existing == null && kFirebaseConfigured && user != null) {
+        try {
+          final doc = await FirebaseFirestore.instance
+              .collection('orders')
+              .doc(orderId)
+              .get();
+          if (doc.exists && doc.data() != null) {
+            existing = ShopOrder.fromMap(doc.id, doc.data()!);
+            orders = <ShopOrder>[
+              existing,
+              ...orders.where((item) => item.id != existing!.id),
+            ];
+          }
+        } catch (_) {
+          // Local check above still applies; a failed lookup must
+          // not block a genuinely new order.
+        }
+      }
+      if (existing != null) {
+        if (existing.deductionsRestored) {
+          throw StateError(
+              'This order was cancelled and its discounts were '
+              'restored. Place a new order instead.');
+        }
+        if (paymentStatus == 'paid' &&
+            existing.paymentStatus != 'paid') {
+          existing.paymentStatus = 'paid';
+          existing.paymentReference =
+              paymentReference ?? existing.paymentReference;
+          existing.stripePaymentIntentId =
+              stripePaymentIntentId ?? existing.stripePaymentIntentId;
+          existing.amountPaid = existing.total;
+          existing.paymentUpdatedAt = DateTime.now();
+          await _saveLocalOrders();
+          if (kFirebaseConfigured) {
+            try {
+              await FirebaseFirestore.instance
+                  .collection('orders')
+                  .doc(existing.id)
+                  .set(
+                <String, dynamic>{
+                  'paymentStatus': 'paid',
+                  'paymentReference': existing.paymentReference,
+                  'stripePaymentIntentId':
+                      existing.stripePaymentIntentId,
+                  'amountPaid': existing.amountPaid,
+                  'paymentUpdatedAt':
+                      existing.paymentUpdatedAt?.toIso8601String(),
+                },
+                SetOptions(merge: true),
+              );
+            } catch (error) {
+              lastError = 'Order paid, but cloud update failed: $error';
+            }
+          }
+        }
+        notifyListeners();
+        return existing;
+      }
+    }
+    if (cart.isEmpty || cartItems.isEmpty) {
+      throw StateError(
+          'Your cart is empty. Add items before placing an order.');
+    }
     final chosenSubstitution = normalizeSubstitutionPreference(
         substitutionPreference ?? this.substitutionPreference);
     final items = cartItems;
@@ -1056,12 +1148,11 @@ class CustomerStore extends ChangeNotifier {
       appliedGiftCard!.balance -= giftDisc;
       appliedGiftCard!.history = <String>['Used ${money(giftDisc)} on ${order.pickupCode} at ${branch.name}', ...appliedGiftCard!.history];
     }
-    orders = <ShopOrder>[order, ...orders];
-    // Remember the checkout choice as the profile preference.
-    await setSubstitutionPreference(chosenSubstitution);
-    clearCart();
-    await _saveLocalOrders();
-    await _saveLocalLoyalty();
+    // Cloud save FIRST. Only a confirmed save may clear the cart
+    // and keep the gift/loyalty/promo deductions. On failure the
+    // deductions are rolled back, cart and discount selections
+    // stay exactly as they were, and the caller shows the error
+    // instead of "Order placed" so the customer can retry.
     if (kFirebaseConfigured) {
       try {
         final db = FirebaseFirestore.instance;
@@ -1086,11 +1177,292 @@ class CustomerStore extends ChangeNotifier {
         }
         await batch.commit();
       } catch (error) {
-        lastError = 'Order saved on this device. Cloud save failed: $error';
+        if (redeemPoints > 0 && account != null) {
+          account.pointsBalance += redeemPoints;
+          account.updatedAt = DateTime.now();
+          if (redeemTx != null) {
+            loyaltyTransactions.removeWhere(
+                (tx) => tx.id == redeemTx!.id);
+          }
+        }
+        if (appliedPromo != null && promoDisc > 0 &&
+            appliedPromo!.usedCount > 0) {
+          appliedPromo!.usedCount -= 1;
+        }
+        if (appliedGiftCard != null && giftDisc > 0) {
+          appliedGiftCard!.balance += giftDisc;
+          appliedGiftCard!.history = appliedGiftCard!.history
+              .where((entry) =>
+                  !entry.contains('on ${order.pickupCode} at'))
+              .toList();
+        }
+        lastError = 'Order NOT placed: cloud save failed. '
+            'Your cart, gift card, points and promo were kept - '
+            'check connection and tap again to retry. $error';
+        notifyListeners();
+        throw StateError(lastError!);
+      }
+    }
+    orders = <ShopOrder>[order, ...orders];
+    // Remember the checkout choice as the profile preference.
+    await setSubstitutionPreference(chosenSubstitution);
+    clearCart();
+    await _saveLocalOrders();
+    await _saveLocalLoyalty();
+    notifyListeners();
+    return order;
+  }
+
+  /// Restore gift card, loyalty points and promo use for an order
+  /// that was created pending but never paid (hosted Stripe cancel
+  /// return, or a terminal decline). Marks the order cancelled /
+  /// payment failed and sets deductionsRestored so Admin cancel
+  /// cannot restore a second time. Restores the cart (with the
+  /// same promo/gift/points selections) when the cart is empty,
+  /// so the customer can pay at counter or retry Stripe.
+  /// Returns a plain message for the UI; a message starting with
+  /// "Could not" means nothing was restored and it can be retried.
+  Future<String> restoreUnpaidOrderDeductions(
+    String orderId, {
+    bool restoreCart = true,
+  }) async {
+    ShopOrder? order;
+    for (final item in orders) {
+      if (item.id == orderId) order = item;
+    }
+    if (order == null && kFirebaseConfigured && user != null) {
+      try {
+        final doc = await FirebaseFirestore.instance
+            .collection('orders')
+            .doc(orderId)
+            .get();
+        if (doc.exists && doc.data() != null) {
+          order = ShopOrder.fromMap(doc.id, doc.data()!);
+          orders = <ShopOrder>[order, ...orders];
+        }
+      } catch (error) {
+        return 'Could not load the unpaid order to restore its '
+            'discounts: $error';
+      }
+    }
+    if (order == null) {
+      return 'Could not find the unpaid order on this device, so '
+          'its gift card, points and promo were not restored yet. '
+          'Open Orders after sign-in, or contact the store.';
+    }
+    if (order.paymentStatus == 'paid') {
+      return 'This order is already paid; no discounts to restore.';
+    }
+    if (order.deductionsRestored) {
+      return 'Discounts for this cancelled order were already '
+          'restored.';
+    }
+    // Resolve every deduction target BEFORE mutating anything, so
+    // a missing gift/loyalty record fails honestly instead of
+    // marking the order restored while losing the balance.
+    GiftCard? card;
+    if (order.giftCardCode != null && order.giftCardAmount > 0) {
+      for (final item in giftCards) {
+        if (item.code == order.giftCardCode) card = item;
+      }
+      if (card == null && kFirebaseConfigured && user != null) {
+        try {
+          final doc = await FirebaseFirestore.instance
+              .collection('gift_cards')
+              .doc(order.giftCardCode)
+              .get();
+          if (doc.exists && doc.data() != null) {
+            card = GiftCard.fromMap(doc.id, doc.data()!);
+            giftCards = <GiftCard>[card, ...giftCards];
+          }
+        } catch (_) {}
+      }
+      if (card == null) {
+        return 'Could not find gift card ${order.giftCardCode} to '
+            'restore ${money(order.giftCardAmount)}. Nothing was '
+            'changed; contact the store.';
+      }
+    }
+    LoyaltyAccount? account;
+    final redeemPoints = order.loyaltyRedeemApplied
+        ? order.loyaltyPointsRedeemed
+        : 0;
+    if (redeemPoints > 0) {
+      if (loyaltyAccount != null &&
+          loyaltyAccount!.customerId == order.customerId) {
+        account = loyaltyAccount;
+      } else if (kFirebaseConfigured && user != null) {
+        try {
+          final doc = await FirebaseFirestore.instance
+              .collection('loyalty_accounts')
+              .doc(order.customerId)
+              .get();
+          if (doc.exists && doc.data() != null) {
+            account =
+                LoyaltyAccount.fromMap(doc.id, doc.data()!);
+          }
+        } catch (_) {}
+      }
+      if (account == null) {
+        return 'Could not find the loyalty account to restore '
+            '$redeemPoints points. Nothing was changed; '
+            'contact the store.';
+      }
+    }
+    PromoCode? promo;
+    if (order.promoCode != null && order.promoDiscount > 0) {
+      for (final item in promoCodes) {
+        if (normalizePromoCode(item.code) ==
+            normalizePromoCode(order.promoCode!)) {
+          promo = item;
+        }
+      }
+    }
+    final oldStatus = order.status;
+    final oldPaymentStatus = order.paymentStatus;
+    order.status = 'cancelled';
+    order.paymentStatus = 'failed';
+    order.amountPaid = 0;
+    order.deductionsRestored = true;
+    if (card != null) {
+      order.giftCardRestored = true;
+      card.balance += order.giftCardAmount;
+      card.history = <String>[
+        'Restored ${money(order.giftCardAmount)} - order '
+            '${order.pickupCode} not paid',
+        ...card.history,
+      ];
+    }
+    LoyaltyTransaction? restoreTx;
+    if (account != null && redeemPoints > 0) {
+      order.loyaltyRedeemRestored = true;
+      account.pointsBalance += redeemPoints;
+      account.updatedAt = DateTime.now();
+      if (!loyaltyTransactions
+          .any((tx) => tx.id == 'restore-${order!.id}')) {
+        restoreTx = LoyaltyTransaction(
+          // Same deterministic id Admin cancel uses.
+          id: 'restore-${order.id}',
+          customerId: account.customerId,
+          memberId: account.memberId,
+          type: 'restore',
+          points: redeemPoints,
+          balanceAfter: account.pointsBalance,
+          branchId: order.branchId,
+          reason: 'Redeemed points restored, pickup '
+              '${order.pickupCode} not paid at ${order.branchName}',
+          orderId: order.id,
+          createdAt: DateTime.now(),
+          createdBy: account.customerId,
+          isSample: account.isSample,
+        );
+        loyaltyTransactions = <LoyaltyTransaction>[
+          restoreTx,
+          ...loyaltyTransactions,
+        ];
+      }
+    }
+    if (promo != null && promo.usedCount > 0) {
+      promo.usedCount -= 1;
+    }
+    if (kFirebaseConfigured) {
+      try {
+        final db = FirebaseFirestore.instance;
+        final batch = db.batch();
+        batch.set(
+          db.collection('orders').doc(order.id),
+          <String, dynamic>{
+            'status': order.status,
+            'paymentStatus': order.paymentStatus,
+            'amountPaid': 0,
+            'deductionsRestored': true,
+            'giftCardRestored': order.giftCardRestored,
+            'loyaltyRedeemRestored': order.loyaltyRedeemRestored,
+            'paymentUpdatedAt': DateTime.now().toIso8601String(),
+          },
+          SetOptions(merge: true),
+        );
+        if (card != null) {
+          batch.set(db.collection('gift_cards').doc(card.code),
+              card.toMap(), SetOptions(merge: true));
+        }
+        if (account != null && redeemPoints > 0 && user != null) {
+          batch.set(
+            db.collection('loyalty_accounts')
+                .doc(account.customerId),
+            account.toMap(),
+          );
+          if (restoreTx != null) {
+            batch.set(
+              db.collection('loyalty_transactions')
+                  .doc(restoreTx.id),
+              restoreTx.toMap(),
+            );
+          }
+        }
+        if (order.promoCode != null && order.promoDiscount > 0) {
+          batch.set(
+            db.collection('promo_codes').doc(order.promoCode),
+            <String, dynamic>{
+              'usedCount': FieldValue.increment(-1),
+            },
+            SetOptions(merge: true),
+          );
+        }
+        await batch.commit();
+      } catch (error) {
+        // Roll the local restore back so it can be retried and
+        // never looks restored while Firestore still holds the
+        // deductions.
+        order.status = oldStatus;
+        order.paymentStatus = oldPaymentStatus;
+        order.deductionsRestored = false;
+        order.giftCardRestored = false;
+        order.loyaltyRedeemRestored = false;
+        if (card != null) {
+          card.balance -= order.giftCardAmount;
+          card.history = card.history
+              .where((entry) => !entry.contains(
+                  'order ${order!.pickupCode} not paid'))
+              .toList();
+        }
+        if (account != null && redeemPoints > 0) {
+          account.pointsBalance -= redeemPoints;
+          account.updatedAt = DateTime.now();
+          if (restoreTx != null) {
+            loyaltyTransactions
+                .removeWhere((tx) => tx.id == restoreTx!.id);
+          }
+        }
+        if (promo != null) promo.usedCount += 1;
+        lastError = 'Could not restore discounts for the unpaid '
+            'order yet: $error';
+        notifyListeners();
+        return lastError!;
+      }
+    }
+    await _saveLocalOrders();
+    await _saveLocalLoyalty();
+    var cartRestored = false;
+    if (restoreCart && cart.isEmpty && order.items.isNotEmpty) {
+      if (order.branchId != selectedBranchId) {
+        await setBranch(order.branchId);
+      }
+      if (cart.isEmpty) {
+        restoreCartSnapshot(<String, int>{
+          for (final item in order.items) item.productId: item.qty,
+        });
+        if (order.promoCode != null) applyPromo(order.promoCode!);
+        if (card != null) applyGiftCard(card);
+        if (redeemPoints > 0) setRedeemPoints(redeemPoints);
+        cartRestored = cart.isNotEmpty;
       }
     }
     notifyListeners();
-    return order;
+    return 'Stripe payment not completed. Order ${order.pickupCode} '
+        'is marked unpaid/cancelled and its gift card, points and '
+        'promo were restored.'
+        '${cartRestored ? ' Your cart is back - pay at counter or try Stripe again.' : ''}';
   }
 
   String _authSetupMessage(Object error, String provider) {
@@ -1389,8 +1761,20 @@ class CustomerStore extends ChangeNotifier {
         order == null ? null : (order.total * 100).round();
     final verified = await verifyStripePaymentIntent(paymentIntentId);
     if (verified['paid'] != true) {
+      final status = verified['status']?.toString() ?? 'unknown';
+      // Terminal decline/cancel: restore deductions + cart.
+      // Processing/requires_action may still succeed, so those
+      // keep the pending order and deductions until verified.
+      if (status == 'canceled' ||
+          status == 'cancelled' ||
+          status == 'requires_payment_method') {
+        final restored =
+            await restoreUnpaidOrderDeductions(orderId);
+        return 'Stripe payment was not completed (status: '
+            '$status). $restored';
+      }
       return 'Stripe payment is not completed yet. '
-          'Status: ${verified['status'] ?? 'unknown'}.';
+          'Status: $status.';
     }
     if (verified['orderId']?.toString() != orderId) {
       return 'Stripe payment does not match this order.';
@@ -1487,6 +1871,14 @@ class CustomerStore extends ChangeNotifier {
   }) async {
     final verified = await verifyStripeCheckoutSession(sessionId);
     if (verified['paid'] != true) {
+      final status = verified['status']?.toString() ?? '';
+      if (status == 'expired' ||
+          status == 'canceled' ||
+          status == 'cancelled') {
+        final restored =
+            await restoreUnpaidOrderDeductions(orderId);
+        return 'Stripe checkout $status before payment. $restored';
+      }
       return 'Stripe payment is not completed yet. '
           'Status: ${verified['paymentStatus'] ?? verified['status'] ?? 'unknown'}.';
     }
