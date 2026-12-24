@@ -527,7 +527,6 @@ class _BarcodeScanPageState extends State<BarcodeScanPage> {
             ],
           ],
         ),
-      ),
     );
   }
 
@@ -717,6 +716,7 @@ class _BarcodeScanPageState extends State<BarcodeScanPage> {
             ),
           ],
         ),
+      ),
     );
   }
 }
