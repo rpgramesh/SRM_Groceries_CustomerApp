@@ -161,6 +161,55 @@ class _CustomerShellState extends State<CustomerShell> {
     }, onError: (Object _) {});
   }
 
+
+  String get _checkoutContactScope =>
+      store.user?.uid.trim().isNotEmpty == true
+          ? store.user!.uid.trim()
+          : 'guest';
+
+  Future<({String name, String phone})> _savedCheckoutContact() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final scope = _checkoutContactScope;
+      var name =
+          prefs.getString('kisaan_checkout_name_$scope')?.trim() ?? '';
+      var phone =
+          prefs.getString('kisaan_checkout_phone_$scope')?.trim() ?? '';
+      // A guest checkout on this device can seed the first signed-in
+      // checkout; after that the account-scoped value wins.
+      if (scope != 'guest' && name.isEmpty && phone.isEmpty) {
+        name = prefs.getString('kisaan_checkout_name_guest')?.trim() ?? '';
+        phone =
+            prefs.getString('kisaan_checkout_phone_guest')?.trim() ?? '';
+      }
+      return (name: name, phone: phone);
+    } catch (_) {
+      return (name: '', phone: '');
+    }
+  }
+
+  Future<void> _saveCheckoutContact(String name, String phone) async {
+    final cleanName = name.trim();
+    final cleanPhone = phone.trim();
+    if (cleanName.isEmpty || cleanPhone.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final scope = _checkoutContactScope;
+      await prefs.setString('kisaan_checkout_name_$scope', cleanName);
+      await prefs.setString('kisaan_checkout_phone_$scope', cleanPhone);
+    } catch (_) {
+      // Saving checkout details must never fail a completed order.
+    }
+  }
+
+  String _compactPickupSlotLabel(String slot) {
+    return slot
+        .replaceFirst('Tomorrow ', 'Tmrw ')
+        .replaceAll(':00 ', '')
+        .replaceAll(' am', 'am')
+        .replaceAll(' pm', 'pm');
+  }
+
   Future<void> _handleStripeReturn() async {
     final params = Uri.base.queryParameters;
     final sessionId = params['stripe_session_id'];
@@ -332,6 +381,14 @@ class _CustomerShellState extends State<CustomerShell> {
         }
         if (!mounted) return;
         if (error == null) {
+          await _saveCheckoutContact(
+            snapshot?['name']?.toString() ??
+                existingOrder?.customerName ??
+                '',
+            snapshot?['phone']?.toString() ??
+                existingOrder?.customerPhone ??
+                '',
+          );
           await prefs.remove('kisaan_stripe_embedded_pending');
           await prefs.remove('kisaan_stripe_pending_order');
           await prefs.remove('kisaan_stripe_pending_session');
@@ -366,6 +423,13 @@ class _CustomerShellState extends State<CustomerShell> {
       );
       if (!mounted) return;
       if (error == null) {
+        for (final item in store.orders) {
+          if (item.id == pendingOrderId) {
+            await _saveCheckoutContact(
+                item.customerName, item.customerPhone);
+            break;
+          }
+        }
         await prefs.remove('kisaan_stripe_pending_order');
         await prefs.remove('kisaan_stripe_pending_session');
         if (!mounted) return;
@@ -2047,10 +2111,18 @@ class _CustomerShellState extends State<CustomerShell> {
   }
 
   Future<void> _showCheckout() async {
+    final savedContact = await _savedCheckoutContact();
+    if (!mounted) return;
     final nameController = TextEditingController(
-      text: store.user?.displayName ?? '',
+      text: savedContact.name.isNotEmpty
+          ? savedContact.name
+          : store.user?.displayName ?? '',
     );
-    final phoneController = TextEditingController();
+    final phoneController = TextEditingController(
+      text: savedContact.phone.isNotEmpty
+          ? savedContact.phone
+          : store.user?.phoneNumber ?? '',
+    );
     final slots = _pickupSlots();
     var selectedSlot = slots.isEmpty ? 'Today 6:30 pm' : slots.first;
     final formKey = GlobalKey<FormState>();
@@ -2135,19 +2207,48 @@ class _CustomerShellState extends State<CustomerShell> {
                     ),
                     const SizedBox(height: 14),
                     Text(
-                      'Pickup time (${store.branch.name} hours '
-                      '${Branch.hourLabel(store.settings.openHour)} - '
-                      '${Branch.hourLabel(store.settings.closeHour)})',
-                      style: const TextStyle(fontWeight: FontWeight.w800),
+                      'Pickup time - ${store.branch.name} '
+                      '${Branch.hourLabel(store.settings.openHour)}-'
+                      '${Branch.hourLabel(store.settings.closeHour)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+                    const SizedBox(height: 6),
+                    GridView.count(
+                      crossAxisCount: 3,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      mainAxisSpacing: 6,
+                      crossAxisSpacing: 6,
+                      childAspectRatio: 2.75,
                       children: <Widget>[
-                        for (final slot in slots.take(8))
+                        for (final slot in slots.take(9))
                           ChoiceChip(
-                            label: Text(slot),
+                            label: SizedBox(
+                              width: double.infinity,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  _compactPickupSlotLabel(slot),
+                                  maxLines: 1,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            labelPadding: EdgeInsets.zero,
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 4),
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
                             selected: selectedSlot == slot,
                             onSelected: (_) =>
                                 setSheetState(() => selectedSlot = slot),
@@ -2472,6 +2573,10 @@ class _CustomerShellState extends State<CustomerShell> {
                                           substitution,
                                       orderId: orderId,
                                     );
+                                    await _saveCheckoutContact(
+                                      nameController.text,
+                                      phoneController.text,
+                                    );
                                     await prefs.remove(
                                         'kisaan_stripe_embedded_pending');
                                     if (sheetContext.mounted) {
@@ -2607,6 +2712,11 @@ class _CustomerShellState extends State<CustomerShell> {
       }
     }
     if (order == null || !mounted) return;
+    await _saveCheckoutContact(
+      nameController.text,
+      phoneController.text,
+    );
+    if (!mounted) return;
     final placedOrder = order;
     await showDialog<void>(
       context: context,
