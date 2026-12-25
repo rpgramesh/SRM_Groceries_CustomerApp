@@ -362,10 +362,37 @@ class CustomerStore extends ChangeNotifier {
   /// back_in_stock_requests; see [requestBackInStock].
   Set<String> backInStockLocal = <String>{};
 
+  /// Cloud request status by 'productId|branchId':
+  /// waiting | notified | completed.
+  Map<String, String> backInStockStatus = <String, String>{};
+  Map<String, String> backInStockRequestIds = <String, String>{};
+
+  /// Guest/local alerts generated when a requested product returns.
+  /// Signed-in customers receive Admin-created targeted alerts in
+  /// customer_notifications instead.
+  List<AppNotification> localBackInStockNotifications =
+      <AppNotification>[];
+
   AppLabels get labels => AppLabels.of(languageCode);
   bool isFavourite(String productId) => favouriteIds.contains(productId);
-  bool isBackInStockRequested(Product product) =>
-      backInStockLocal.contains('${product.id}|$selectedBranchId');
+  String _backInStockKey(String productId, String branchId) =>
+      '$productId|$branchId';
+  bool isBackInStockRequested(Product product) {
+    final key = _backInStockKey(product.id, selectedBranchId);
+    final status = backInStockStatus[key];
+    return status == 'waiting' ||
+        status == 'pending' ||
+        status == 'notified' ||
+        backInStockLocal.contains(key);
+  }
+
+  /// Requested item has stock again at the selected branch. The
+  /// product card switches to Back in stock / Order now until the
+  /// customer orders it (then the request is completed/cleared).
+  bool isBackInStockReady(Product product) =>
+      isBackInStockRequested(product) &&
+      !product.soldOutAt(selectedBranchId) &&
+      product.stockAt(selectedBranchId) > 0;
 
   List<Product> get favouriteProducts => favouriteIds
       .map(productById)
@@ -392,6 +419,7 @@ class CustomerStore extends ChangeNotifier {
           prefs.getString('kisaan_substitution_preference'));
       backInStockLocal =
           (prefs.getStringList('kisaan_back_in_stock') ?? <String>[]).toSet();
+      _refreshLocalBackInStockNotifications();
       notifyListeners();
     } catch (_) {
       // Defaults stay if local preferences cannot be read.
@@ -503,19 +531,29 @@ class CustomerStore extends ChangeNotifier {
   /// Notify-me for a sold-out product at the selected branch.
   /// Signed in + Firebase: writes back_in_stock_requests/{uid_product_branch}
   /// {productId, productName, branchId, customerId, email,
-  ///  status: 'waiting', createdAt}. Otherwise saved on this device
-  /// only, and the returned message says so plainly.
+  ///  status: 'waiting', createdAt}. Admin stock rising from 0 then
+  /// creates a targeted customer_notifications alert automatically.
+  /// Guest requests stay on this device and alert in-app here.
   Future<String> requestBackInStock(Product product) async {
-    backInStockLocal.add('${product.id}|$selectedBranchId');
+    if (!product.soldOutAt(selectedBranchId) &&
+        product.stockAt(selectedBranchId) > 0) {
+      return '${product.name} is already in stock at ${branch.name}. '
+          'Tap Order now to add it to your cart.';
+    }
+    final key = _backInStockKey(product.id, selectedBranchId);
+    backInStockLocal.add(key);
+    backInStockStatus[key] = 'waiting';
     notifyListeners();
     await _saveSmartPrefs();
     final currentUser = user;
     if (!kFirebaseConfigured || currentUser == null) {
-      return 'Saved on this device. Sign in so Kisaan Foods can '
-          'notify you when ${product.name} is back at ${branch.name}.';
+      return 'Requested. We will show a Back in stock alert in this '
+          'app when ${product.name} returns at ${branch.name}. '
+          'Sign in for an account notification.';
     }
     final safeId = '${currentUser.uid}_${product.id}_$selectedBranchId'
         .replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    backInStockRequestIds[key] = safeId;
     try {
       await FirebaseFirestore.instance
           .collection('back_in_stock_requests')
@@ -527,13 +565,140 @@ class CustomerStore extends ChangeNotifier {
         'customerId': currentUser.uid,
         'email': currentUser.email ?? '',
         'status': 'waiting',
-        'createdAt': DateTime.now().toIso8601String(),
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+        'notifiedAt': null,
+        'notificationId': '',
+        'stockAtNotification': 0,
+        'completedAt': null,
+        'completedOrderId': '',
+        'updatedAt': DateTime.now().toUtc().toIso8601String(),
       }, SetOptions(merge: true));
-      return 'We will notify you when ${product.name} is back '
-          'at ${branch.name}.';
+      return 'Requested. We will notify you in the app when '
+          '${product.name} is back at ${branch.name}.';
     } catch (error) {
       return 'Saved on this device. Cloud request failed '
           '(check connection / updated Firestore rules): $error';
+    }
+  }
+
+  void _refreshLocalBackInStockNotifications() {
+    final generated = <AppNotification>[];
+    for (final key in backInStockLocal) {
+      final parts = key.split('|');
+      if (parts.length != 2) continue;
+      final product = productById(parts[0]);
+      if (product == null || product.stockAt(parts[1]) <= 0) continue;
+      if (backInStockStatus[key] == 'completed') continue;
+      generated.add(AppNotification(
+        id: 'local-back-in-stock-${key.replaceAll('|', '-')}',
+        title: 'Back in stock: ${product.name}',
+        body: '${product.name} is back in stock at '
+            '${branchById(parts[1]).name} '
+            '(${product.stockAt(parts[1])} available). '
+            'Order now before it sells out again.',
+        branchId: parts[1],
+        type: 'back_in_stock',
+        productId: product.id,
+        productName: product.name,
+      ));
+    }
+    localBackInStockNotifications = generated;
+  }
+
+  Future<void> markCustomerNotificationRead(
+      AppNotification notification) async {
+    if (notification.isRead) return;
+    notification.isRead = true;
+    notifyListeners();
+    if (!kFirebaseConfigured || user == null) return;
+    try {
+      await FirebaseFirestore.instance
+          .collection('customer_notifications')
+          .doc(notification.id)
+          .set(<String, dynamic>{
+        'isRead': true,
+        'readAt': DateTime.now().toUtc().toIso8601String(),
+        'updatedAt': DateTime.now().toUtc().toIso8601String(),
+      }, SetOptions(merge: true));
+    } catch (_) {
+      // Local read state still applies; cloud retries next change.
+    }
+  }
+
+  /// After a successful order, complete/clear requests for ordered
+  /// items at that branch and mark their alerts read.
+  Future<void> _completeBackInStockForOrder(ShopOrder order) async {
+    final keys = <String>{
+      for (final item in order.items)
+        _backInStockKey(item.productId, order.branchId),
+    };
+    var changed = false;
+    for (final key in keys) {
+      if (backInStockLocal.remove(key)) changed = true;
+      if (backInStockStatus[key] == 'waiting' ||
+          backInStockStatus[key] == 'pending' ||
+          backInStockStatus[key] == 'notified') {
+        backInStockStatus[key] = 'completed';
+        changed = true;
+      }
+    }
+    for (final notification in customerNotifications) {
+      if (notification.isBackInStock &&
+          notification.branchId == order.branchId &&
+          order.items.any((item) => item.productId == notification.productId)) {
+        notification.isRead = true;
+        changed = true;
+      }
+    }
+    _refreshLocalBackInStockNotifications();
+    if (changed) {
+      notifyListeners();
+      await _saveSmartPrefs();
+    }
+    if (!kFirebaseConfigured || user == null) return;
+    try {
+      final db = FirebaseFirestore.instance;
+      final batch = db.batch();
+      var writes = 0;
+      for (final item in order.items) {
+        final key = _backInStockKey(item.productId, order.branchId);
+        final requestId = backInStockRequestIds[key];
+        if (requestId == null || requestId.isEmpty) continue;
+        batch.set(
+          db.collection('back_in_stock_requests').doc(requestId),
+          <String, dynamic>{
+            'status': 'completed',
+            'completedAt': DateTime.now().toUtc().toIso8601String(),
+            'completedOrderId': order.id,
+            'updatedAt': DateTime.now().toUtc().toIso8601String(),
+          },
+          SetOptions(merge: true),
+        );
+        writes++;
+      }
+      for (final notification in customerNotifications) {
+        if (notification.isBackInStock &&
+            notification.branchId == order.branchId &&
+            order.items
+                .any((item) => item.productId == notification.productId)) {
+          batch.set(
+            db.collection('customer_notifications').doc(notification.id),
+            <String, dynamic>{
+              'isRead': true,
+              'readAt': DateTime.now().toUtc().toIso8601String(),
+              'updatedAt': DateTime.now().toUtc().toIso8601String(),
+            },
+            SetOptions(merge: true),
+          );
+          writes++;
+        }
+      }
+      if (writes > 0) await batch.commit();
+    } catch (error) {
+      lastError = 'Order placed, but the back-in-stock request '
+          'could not be cleared in Firestore. Publish the updated '
+          'firestore.rules in groceriesapps. $error';
+      notifyListeners();
     }
   }
 
@@ -617,6 +782,26 @@ class CustomerStore extends ChangeNotifier {
   int get activePromoCount => promoCodes.where((p)=>p.isActive).length;
   String get promoDiagnostic => promoSyncError != null ? 'Promo sync error: $promoSyncError' : (!promoCodesFromFirestore ? 'Loading promo codes from Admin...' : '$activePromoCount active promo code(s) live from Admin.');
   List<AppNotification> notifications = <AppNotification>[];
+
+  /// Targeted alerts for this signed-in customer only.
+  List<AppNotification> customerNotifications = <AppNotification>[];
+
+  List<AppNotification> get allNotifications {
+    final byId = <String, AppNotification>{};
+    for (final item in <AppNotification>[
+      ...customerNotifications,
+      ...localBackInStockNotifications,
+      ...notifications,
+    ]) {
+      byId[item.id] = item;
+    }
+    return byId.values.toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  }
+
+  int get unreadCustomerNotificationCount =>
+      customerNotifications.where((item) => !item.isRead).length +
+      localBackInStockNotifications.where((item) => !item.isRead).length;
   List<ShopReview> reviews = <ShopReview>[];
   List<ReferralRecord> referrals = <ReferralRecord>[];
   PromoCode? appliedPromo;
@@ -1204,6 +1389,7 @@ class CustomerStore extends ChangeNotifier {
       }
     }
     orders = <ShopOrder>[order, ...orders];
+    await _completeBackInStockForOrder(order);
     // Remember the checkout choice as the profile preference.
     await setSubstitutionPreference(chosenSubstitution);
     clearCart();
@@ -2041,6 +2227,7 @@ class CustomerStore extends ChangeNotifier {
           catalogFromFirestore = true;
           catalogError = null;
           usingSampleData = products.any((product) => product.isSample);
+          _refreshLocalBackInStockNotifications();
           _reconcileCartWithProducts(save: true);
           notifyListeners();
         }, onError: (Object error) {
@@ -2165,6 +2352,8 @@ class CustomerStore extends ChangeNotifier {
   StreamSubscription<dynamic>? _loyaltyTxSub;
   StreamSubscription<dynamic>? _giftCardsSub;
   StreamSubscription<dynamic>? _referralsSub;
+  StreamSubscription<dynamic>? _customerNotificationsSub;
+  StreamSubscription<dynamic>? _backInStockRequestsSub;
   String? _userStreamsUid;
 
   void _stopUserStreams() {
@@ -2172,7 +2361,12 @@ class CustomerStore extends ChangeNotifier {
     _loyaltyTxSub?.cancel(); _loyaltyTxSub = null;
     _giftCardsSub?.cancel(); _giftCardsSub = null;
     _referralsSub?.cancel(); _referralsSub = null;
+    _customerNotificationsSub?.cancel(); _customerNotificationsSub = null;
+    _backInStockRequestsSub?.cancel(); _backInStockRequestsSub = null;
     _userStreamsUid = null;
+    customerNotifications = <AppNotification>[];
+    backInStockStatus = <String, String>{};
+    backInStockRequestIds = <String, String>{};
     giftCards = <GiftCard>[];
     referrals = <ReferralRecord>[];
     appliedGiftCard = null;
@@ -2264,6 +2458,53 @@ class CustomerStore extends ChangeNotifier {
       notifyListeners();
     }, onError: (Object error) {
       lastError = 'Referrals could not sync from Admin. Publish the updated firestore.rules in groceriesapps. $error';
+      notifyListeners();
+    });
+    _customerNotificationsSub?.cancel();
+    _customerNotificationsSub = db.collection('customer_notifications')
+        .where('customerId', isEqualTo: currentUser.uid)
+        .snapshots().listen((snap) {
+      customerNotifications = snap.docs
+          .map((d) => AppNotification.fromMap(d.id, d.data()))
+          .where((item) => item.isActive)
+          .toList()
+        ..sort((x, y) => y.createdAt.compareTo(x.createdAt));
+      notifyListeners();
+    }, onError: (Object error) {
+      lastError = 'Back-in-stock notifications could not sync. '
+          'Publish the updated firestore.rules in groceriesapps. $error';
+      notifyListeners();
+    });
+    _backInStockRequestsSub?.cancel();
+    _backInStockRequestsSub = db.collection('back_in_stock_requests')
+        .where('customerId', isEqualTo: currentUser.uid)
+        .snapshots().listen((snap) {
+      final nextStatus = <String, String>{};
+      final nextIds = <String, String>{};
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        final productId = (data['productId'] ?? '').toString();
+        final branchId = (data['branchId'] ?? '').toString();
+        if (productId.isEmpty || branchId.isEmpty) continue;
+        final key = _backInStockKey(productId, branchId);
+        nextStatus[key] = (data['status'] ?? 'waiting').toString();
+        nextIds[key] = doc.id;
+        if (nextStatus[key] == 'waiting' ||
+            nextStatus[key] == 'pending' ||
+            nextStatus[key] == 'notified') {
+          backInStockLocal.add(key);
+        } else if (nextStatus[key] == 'completed') {
+          backInStockLocal.remove(key);
+        }
+      }
+      backInStockStatus = nextStatus;
+      backInStockRequestIds = nextIds;
+      _refreshLocalBackInStockNotifications();
+      _saveSmartPrefs();
+      notifyListeners();
+    }, onError: (Object error) {
+      lastError = 'Back-in-stock requests could not sync. '
+          'Publish the updated firestore.rules in groceriesapps. $error';
       notifyListeners();
     });
   }

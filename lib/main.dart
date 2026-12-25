@@ -897,22 +897,92 @@ class _CustomerShellState extends State<CustomerShell> {
     );
   }
 
+  Future<void> _orderNowBackInStock(
+    Product product, {
+    String? branchId,
+    AppNotification? notification,
+  }) async {
+    if (branchId != null && branchId != store.selectedBranchId) {
+      await store.setBranch(branchId);
+    }
+    if (product.soldOutAt(store.selectedBranchId)) {
+      _snack('${product.name} has sold out again at '
+          '${store.branch.name}.');
+      return;
+    }
+    if (store.qtyInCart(product.id) == 0) {
+      store.addToCart(product);
+    }
+    if (notification != null) {
+      await store.markCustomerNotificationRead(notification);
+    }
+    if (!mounted) return;
+    _snack('Back in stock: ${product.name} added to cart.');
+    goTo(2);
+  }
+
   Widget _notifyMeButton(Product product) {
+    final ready = store.isBackInStockReady(product);
     final requested = store.isBackInStockRequested(product);
     return FilledButton.icon(
-      onPressed: requested
-          ? null
-          : () async => _snack(await store.requestBackInStock(product)),
+      onPressed: ready
+          ? () => _orderNowBackInStock(product)
+          : requested
+              ? null
+              : () async =>
+                  _snack(await store.requestBackInStock(product)),
       style: FilledButton.styleFrom(
         minimumSize: const Size(0, 30),
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-        backgroundColor: kGold,
-        foregroundColor: kGreen,
-        textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900),
+        backgroundColor: ready ? kGreen : kGold,
+        foregroundColor: ready ? Colors.white : kGreen,
+        textStyle:
+            const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900),
       ),
-      icon: Icon(requested ? Icons.notifications_active : Icons.notifications_outlined,
+      icon: Icon(
+          ready
+              ? Icons.shopping_cart
+              : requested
+                  ? Icons.notifications_active
+                  : Icons.notifications_outlined,
           size: 16),
-      label: Text(requested ? 'Requested' : labels.notifyMe),
+      label: Text(ready
+          ? 'Order now'
+          : requested
+              ? 'Requested'
+              : labels.notifyMe),
+    );
+  }
+
+  Widget _backInStockBanner() {
+    final alerts = store.allNotifications
+        .where((item) => item.isBackInStock && !item.isRead)
+        .toList();
+    if (alerts.isEmpty) return const SizedBox.shrink();
+    final alert = alerts.first;
+    final product = store.productById(alert.productId);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+      child: Card(
+        color: const Color(0xFFE8F5E9),
+        child: ListTile(
+          dense: true,
+          leading: const Icon(Icons.notifications_active, color: kGreen),
+          title: Text(alert.title,
+              style: const TextStyle(fontWeight: FontWeight.w900)),
+          subtitle: Text(alert.body),
+          trailing: product == null
+              ? null
+              : FilledButton(
+                  onPressed: () => _orderNowBackInStock(
+                    product,
+                    branchId: alert.branchId,
+                    notification: alert,
+                  ),
+                  child: const Text('Order now'),
+                ),
+        ),
+      ),
     );
   }
 
@@ -1089,7 +1159,8 @@ class _CustomerShellState extends State<CustomerShell> {
                       fontWeight: FontWeight.w800, color: kGreen),
                 ),
                 const Spacer(),
-                if (product.soldOutAt(store.selectedBranchId))
+                if (product.soldOutAt(store.selectedBranchId) ||
+                    store.isBackInStockReady(product))
                   _notifyMeButton(product)
                 else
                   FilledButton.icon(
@@ -1146,7 +1217,19 @@ class _CustomerShellState extends State<CustomerShell> {
                         style: const TextStyle(
                             color: kMuted, fontSize: 11, height: 1.05),
                       ),
-                      if (product.rating > 0)
+                      if (store.isBackInStockReady(product))
+                        const Text(
+                          'Back in stock',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: kGreen,
+                            fontSize: 10,
+                            height: 1.05,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        )
+                      else if (product.rating > 0)
                         Text(
                           '★ ${product.ratingLabel}',
                           maxLines: 1,
@@ -1239,7 +1322,8 @@ class _CustomerShellState extends State<CustomerShell> {
                     ],
                   ),
                 ),
-                if (product.soldOutAt(store.selectedBranchId))
+                if (product.soldOutAt(store.selectedBranchId) ||
+                    (store.isBackInStockReady(product) && qty == 0))
                   _notifyMeButton(product)
                 else if (qty == 0)
                   IconButton.filled(
@@ -1471,6 +1555,7 @@ class _CustomerShellState extends State<CustomerShell> {
     return ListView(
       children: <Widget>[
         _branchSelector(),
+        _backInStockBanner(),
         _loyaltyStrip(),
         _categoryChips(),
         if (category == 'All' && search.trim().isEmpty) ...<Widget>[
@@ -2142,8 +2227,14 @@ class _CustomerShellState extends State<CustomerShell> {
         for(final r in store.referrals) Text('Referral ${r.referrerCode}: ${r.status}'),
       ]))),
       const SectionTitle(title: 'Notifications & offers'),
-      if(store.notifications.isEmpty) const Card(child:ListTile(leading:Icon(Icons.notifications,color:kGold),title:Text('No notifications yet'),subtitle:Text('Admin offers and announcements will appear here.')))
-      else for(final n in store.notifications.where((n)=>n.branchId=='both'||n.branchId==store.selectedBranchId)) Card(child:ListTile(leading:const Icon(Icons.notifications,color:kGold),title:Text(n.title,style:const TextStyle(fontWeight:FontWeight.w800)),subtitle:Text(n.body))),
+      if(store.allNotifications.where((n)=>n.branchId=='both'||n.branchId==store.selectedBranchId).isEmpty) const Card(child:ListTile(leading:Icon(Icons.notifications,color:kGold),title:Text('No notifications yet'),subtitle:Text('Back-in-stock alerts, Admin offers and announcements will appear here. Push/email are setup pending.')))
+      else for(final n in store.allNotifications.where((n)=>n.branchId=='both'||n.branchId==store.selectedBranchId)) Card(child:ListTile(
+        leading:Icon(n.isBackInStock?Icons.notifications_active:Icons.notifications,color:n.isRead?kMuted:kGold),
+        title:Text(n.title,style:TextStyle(fontWeight:n.isRead?FontWeight.w600:FontWeight.w900)),
+        subtitle:Text(n.body),
+        trailing:n.isBackInStock&&store.productById(n.productId)!=null?FilledButton(onPressed:()=>_orderNowBackInStock(store.productById(n.productId)!,branchId:n.branchId,notification:n),child:const Text('Order now')):null,
+        onTap:()=>store.markCustomerNotificationRead(n),
+      )),
       SectionTitle(title: 'Reviews ${store.reviews.isEmpty?'':'(${avg.toStringAsFixed(1)} stars)'}'),
       Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:<Widget>[
         Row(children:<Widget>[for(int i=1;i<=5;i++) IconButton(onPressed:()=>setState(()=>_reviewRating=i),icon:Icon(i<=_reviewRating?Icons.star:Icons.star_border,color:kGold))]),
