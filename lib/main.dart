@@ -1025,6 +1025,26 @@ class _CustomerShellState extends State<CustomerShell> {
               '${branchById(store.selectedBranchId).name}',
               style: const TextStyle(color: kMuted),
             ),
+            if (product.hasLocationAt(store.selectedBranchId)) ...<Widget>[
+              const SizedBox(height: 8),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF3E8C8),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: kGold),
+                ),
+                child: Text(
+                  '📍 In store: '
+                  '${product.locationLabelAt(store.selectedBranchId)}',
+                  style: const TextStyle(
+                    color: kGreen,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             Text(
               money(product.price),
