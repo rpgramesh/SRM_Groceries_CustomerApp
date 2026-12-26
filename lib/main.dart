@@ -986,6 +986,181 @@ class _CustomerShellState extends State<CustomerShell> {
     );
   }
 
+
+  String _promoBranchLabel(PromoCode promo) => promo.branchId == 'both'
+      ? 'Cobblebank and Delahey'
+      : '${branchById(promo.branchId).name} only';
+
+  String _promoExpiryLabel(DateTime expiry) {
+    final local = expiry.toLocal();
+    return 'Expires ${local.day}/${local.month}/${local.year}';
+  }
+
+  String _promoDetails(PromoCode promo) =>
+      'Min spend ${money(promo.minimumSpend)} - '
+      '${_promoBranchLabel(promo)} - ${_promoExpiryLabel(promo.expiresAt)}';
+
+  Future<void> _openPromo(
+    PromoCode promo, {
+    AppNotification? notification,
+    bool fromCart = false,
+  }) async {
+    final matching = notification ?? store.promoNotificationFor(promo.code);
+    if (matching != null) {
+      await store.markCustomerNotificationRead(matching);
+    }
+    _promoController.text = normalizePromoCode(promo.code);
+    if (promo.branchId != 'both' &&
+        promo.branchId != store.selectedBranchId) {
+      await store.setBranch(promo.branchId);
+      if (!mounted) return;
+      _snack('Switched to ${branchById(promo.branchId).name} '
+          'for ${promo.code}.');
+    }
+    if (store.cartTotal >= promo.minimumSpend) {
+      final message = await store.applyPromoAsync(promo.code);
+      if (!mounted) return;
+      _snack(message);
+      if (store.appliedPromo?.code == promo.code) goTo(2);
+      return;
+    }
+    final needed = promo.minimumSpend - store.cartTotal;
+    _snack('${promo.code} filled in Cart. Add ${money(needed)} more '
+        'to reach ${money(promo.minimumSpend)} minimum spend.');
+    if (!fromCart) goTo(1);
+  }
+
+  Widget _promoHomeSection() {
+    final promos = store.visiblePromos;
+    if (promos.isEmpty) return const SizedBox.shrink();
+    final unread = promos
+        .where((promo) =>
+            store.promoNotificationFor(promo.code)?.isRead == false)
+        .length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        SectionTitle(
+          title: unread == 0
+              ? 'Promotions'
+              : 'Promotions ($unread new)',
+        ),
+        SizedBox(
+          height: 142,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            itemCount: promos.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (context, index) {
+              final promo = promos[index];
+              final notification = store.promoNotificationFor(promo.code);
+              final isUnread = notification?.isRead == false;
+              final applied = store.appliedPromo?.code == promo.code;
+              return SizedBox(
+                width: 292,
+                child: Card(
+                  margin: EdgeInsets.zero,
+                  color: isUnread
+                      ? const Color(0xFFFFF4E0)
+                      : const Color(0xFFF3E8C8),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    side: BorderSide(
+                      color: isUnread ? kGold : const Color(0xFFE3D5B8),
+                      width: isUnread ? 2 : 1,
+                    ),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: () => _openPromo(promo, notification: notification),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Row(
+                            children: <Widget>[
+                              const Icon(Icons.local_offer, color: kGold),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  '${promo.code} - ${promo.label}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: kGreen,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ),
+                              if (isUnread)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 7, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFB3261E),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: const Text(
+                                    'NEW',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            promo.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w800, color: kGreen),
+                          ),
+                          Text(
+                            _promoDetails(promo),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: kMuted, fontSize: 12, height: 1.2),
+                          ),
+                          const Spacer(),
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.icon(
+                              onPressed: applied
+                                  ? () => goTo(2)
+                                  : () => _openPromo(promo,
+                                      notification: notification),
+                              icon: Icon(applied
+                                  ? Icons.check_circle
+                                  : Icons.shopping_cart_outlined,
+                                  size: 17),
+                              label: Text(applied
+                                  ? 'Applied - view Cart'
+                                  : store.cartTotal >= promo.minimumSpend
+                                      ? 'Apply in Cart'
+                                      : 'Shop and use code'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
   /// One compact horizontal row of category chips (Home + Shop).
   /// Saves the vertical space the old multi-row wrap used; every
   /// category stays reachable by swiping sideways, and the selected
@@ -1556,6 +1731,7 @@ class _CustomerShellState extends State<CustomerShell> {
       children: <Widget>[
         _branchSelector(),
         _backInStockBanner(),
+        _promoHomeSection(),
         _loyaltyStrip(),
         _categoryChips(),
         if (category == 'All' && search.trim().isEmpty) ...<Widget>[
@@ -2198,7 +2374,8 @@ class _CustomerShellState extends State<CustomerShell> {
     return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
       const Row(children: <Widget>[Icon(Icons.card_giftcard, color: kGold), SizedBox(width: 8), Text('Promo code & gift card', style: TextStyle(fontWeight: FontWeight.w900, color: kGreen, fontSize: 16))]),
       const SizedBox(height: 8),
-      Wrap(spacing: 8, runSpacing: 8, children: <Widget>[for (final promo in store.promoCodes.where((p) => p.isActive)) ActionChip(avatar: const Icon(Icons.local_offer, size: 16), label: Text('${normalizePromoCode(promo.code)} - ${promo.label}'), onPressed: () async { _promoController.text = normalizePromoCode(promo.code); _snack(await store.applyPromoAsync(_promoController.text)); })]),
+      Wrap(spacing: 8, runSpacing: 8, children: <Widget>[for (final promo in store.visiblePromos.where((p) => p.branchId == 'both' || p.branchId == store.selectedBranchId)) ActionChip(avatar: Icon(store.promoNotificationFor(promo.code)?.isRead == false ? Icons.notifications_active : Icons.local_offer, size: 16), label: Text('${normalizePromoCode(promo.code)} - ${promo.label} - min ${money(promo.minimumSpend)}'), onPressed: () => _openPromo(promo, fromCart: true))]),
+      for (final promo in store.visiblePromos.where((p) => p.branchId == 'both' || p.branchId == store.selectedBranchId)) Text('${promo.code}: ${_promoDetails(promo)}', style: const TextStyle(color: kMuted, fontSize: 12, fontWeight: FontWeight.w700)),
       Text(store.promoDiagnostic, style: TextStyle(color: store.promoSyncError == null ? kMuted : Colors.red, fontSize: 12, fontWeight: FontWeight.w700)),
       const Text('Tap an active code to fill and apply it exactly. Spaces and small letters are OK.', style: TextStyle(color: kMuted, fontSize: 12)),
       Row(children: <Widget>[Expanded(child: TextField(controller: _promoController, decoration: const InputDecoration(labelText: 'Promo code', hintText: 'e.g. KICKSTART101'))), const SizedBox(width: 8), FilledButton(onPressed: () async => _snack(await store.applyPromoAsync(_promoController.text)), child: const Text('Apply'))]),
@@ -2226,15 +2403,58 @@ class _CustomerShellState extends State<CustomerShell> {
         Row(children: <Widget>[Expanded(child: TextField(controller:_referralController,decoration:const InputDecoration(labelText:'Friend referral code'))),const SizedBox(width:8),FilledButton(onPressed:() async=>_snack(await store.submitReferral(_referralController.text)),child:const Text('Save'))]),
         for(final r in store.referrals) Text('Referral ${r.referrerCode}: ${r.status}'),
       ]))),
-      const SectionTitle(title: 'Notifications & offers'),
-      if(store.allNotifications.where((n)=>n.branchId=='both'||n.branchId==store.selectedBranchId).isEmpty) const Card(child:ListTile(leading:Icon(Icons.notifications,color:kGold),title:Text('No notifications yet'),subtitle:Text('Back-in-stock alerts, Admin offers and announcements will appear here. Push/email are setup pending.')))
-      else for(final n in store.allNotifications.where((n)=>n.branchId=='both'||n.branchId==store.selectedBranchId)) Card(child:ListTile(
-        leading:Icon(n.isBackInStock?Icons.notifications_active:Icons.notifications,color:n.isRead?kMuted:kGold),
-        title:Text(n.title,style:TextStyle(fontWeight:n.isRead?FontWeight.w600:FontWeight.w900)),
-        subtitle:Text(n.body),
-        trailing:n.isBackInStock&&store.productById(n.productId)!=null?FilledButton(onPressed:()=>_orderNowBackInStock(store.productById(n.productId)!,branchId:n.branchId,notification:n),child:const Text('Order now')):null,
-        onTap:()=>store.markCustomerNotificationRead(n),
-      )),
+      SectionTitle(title: store.unreadCustomerNotificationCount == 0 ? 'Notifications & offers' : 'Notifications & offers (${store.unreadCustomerNotificationCount} unread)'),
+      if(store.allNotifications.where((n)=>n.branchId=='both'||n.branchId==store.selectedBranchId).isEmpty) const Card(child:ListTile(leading:Icon(Icons.notifications,color:kGold),title:Text('No notifications yet'),subtitle:Text('Promotions, back-in-stock alerts and Admin announcements will appear here. Push/email are setup pending.')))
+      else for(final n in store.allNotifications.where((n)=>n.branchId=='both'||n.branchId==store.selectedBranchId)) Builder(builder: (context) {
+        final promo = n.isPromo
+            ? store.visiblePromos.where((p) => normalizePromoCode(p.code) == normalizePromoCode(n.promoCode)).firstOrNull
+            : null;
+        final details = n.isPromo
+            ? '\n${n.promoCode} - min spend ${money(n.minimumSpend)} - ${n.branchId == 'both' ? 'Cobblebank and Delahey' : '${branchById(n.branchId).name} only'}${n.expiresAt == null ? '' : ' - ${_promoExpiryLabel(n.expiresAt!)}'}${promo == null ? ' - no longer active' : ''}'
+            : '';
+        return Card(
+          color: n.isRead ? null : const Color(0xFFFFF4E0),
+          child: ListTile(
+            leading: Icon(
+              n.isPromo
+                  ? Icons.local_offer
+                  : n.isBackInStock
+                      ? Icons.notifications_active
+                      : Icons.notifications,
+              color: n.isRead ? kMuted : kGold,
+            ),
+            title: Text(
+              n.isRead ? n.title : '${n.title}  • NEW',
+              style: TextStyle(
+                  fontWeight: n.isRead ? FontWeight.w600 : FontWeight.w900),
+            ),
+            subtitle: Text('${n.body}$details'),
+            isThreeLine: n.isPromo,
+            trailing: promo != null
+                ? FilledButton(
+                    onPressed: () => _openPromo(promo, notification: n),
+                    child: Text(store.cartTotal >= promo.minimumSpend
+                        ? 'Apply'
+                        : 'Shop'),
+                  )
+                : n.isBackInStock && store.productById(n.productId) != null
+                    ? FilledButton(
+                        onPressed: () => _orderNowBackInStock(
+                            store.productById(n.productId)!,
+                            branchId: n.branchId,
+                            notification: n),
+                        child: const Text('Order now'))
+                    : null,
+            onTap: () async {
+              if (promo != null) {
+                await _openPromo(promo, notification: n);
+              } else {
+                await store.markCustomerNotificationRead(n);
+              }
+            },
+          ),
+        );
+      }),
       SectionTitle(title: 'Reviews ${store.reviews.isEmpty?'':'(${avg.toStringAsFixed(1)} stars)'}'),
       Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:<Widget>[
         Row(children:<Widget>[for(int i=1;i<=5;i++) IconButton(onPressed:()=>setState(()=>_reviewRating=i),icon:Icon(i<=_reviewRating?Icons.star:Icons.star_border,color:kGold))]),

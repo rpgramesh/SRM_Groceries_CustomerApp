@@ -2240,6 +2240,9 @@ class AppNotification {
     this.productId = '',
     this.productName = '',
     this.requestId = '',
+    this.promoCode = '',
+    this.minimumSpend = 0,
+    this.expiresAt,
     this.isRead = false,
     DateTime? createdAt,
   }) : createdAt = createdAt ?? DateTime.now();
@@ -2256,10 +2259,14 @@ class AppNotification {
   String productId;
   String productName;
   String requestId;
+  String promoCode;
+  double minimumSpend;
+  DateTime? expiresAt;
   bool isRead;
   final DateTime createdAt;
 
   bool get isBackInStock => type == 'back_in_stock';
+  bool get isPromo => type == 'promo' && promoCode.isNotEmpty;
 
   Map<String, dynamic> toMap() => <String, dynamic>{
         'title': title,
@@ -2271,6 +2278,9 @@ class AppNotification {
         'productId': productId,
         'productName': productName,
         'requestId': requestId,
+        'promoCode': promoCode,
+        'minimumSpend': minimumSpend,
+        'expiresAt': expiresAt?.toUtc().toIso8601String(),
         'isRead': isRead,
         'createdAt': createdAt.toUtc().toIso8601String(),
       };
@@ -2287,6 +2297,9 @@ class AppNotification {
         productId: (m['productId'] ?? '').toString(),
         productName: (m['productName'] ?? '').toString(),
         requestId: (m['requestId'] ?? '').toString(),
+        promoCode: normalizePromoCode((m['promoCode'] ?? '').toString()),
+        minimumSpend: (m['minimumSpend'] as num?)?.toDouble() ?? 0,
+        expiresAt: DateTime.tryParse((m['expiresAt'] ?? '').toString()),
         isRead: m['isRead'] == true,
         createdAt: DateTime.tryParse((m['createdAt'] ?? '').toString()),
       );

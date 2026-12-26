@@ -373,6 +373,11 @@ class CustomerStore extends ChangeNotifier {
   List<AppNotification> localBackInStockNotifications =
       <AppNotification>[];
 
+  /// Public Admin notifications are shared documents, so read state
+  /// must be per customer/device, never written back to the shared
+  /// notification document.
+  Set<String> readNotificationIds = <String>{};
+
   AppLabels get labels => AppLabels.of(languageCode);
   bool isFavourite(String productId) => favouriteIds.contains(productId);
   String _backInStockKey(String productId, String branchId) =>
@@ -419,6 +424,12 @@ class CustomerStore extends ChangeNotifier {
           prefs.getString('kisaan_substitution_preference'));
       backInStockLocal =
           (prefs.getStringList('kisaan_back_in_stock') ?? <String>[]).toSet();
+      readNotificationIds =
+          (prefs.getStringList('kisaan_read_notifications') ?? <String>[])
+              .toSet();
+      for (final item in notifications) {
+        if (readNotificationIds.contains(item.id)) item.isRead = true;
+      }
       _refreshLocalBackInStockNotifications();
       notifyListeners();
     } catch (_) {
@@ -438,6 +449,8 @@ class CustomerStore extends ChangeNotifier {
           'kisaan_substitution_preference', substitutionPreference);
       await prefs.setStringList(
           'kisaan_back_in_stock', backInStockLocal.toList());
+      await prefs.setStringList(
+          'kisaan_read_notifications', readNotificationIds.toList());
     } catch (_) {
       // In-memory values still apply for this session.
     }
@@ -607,10 +620,17 @@ class CustomerStore extends ChangeNotifier {
 
   Future<void> markCustomerNotificationRead(
       AppNotification notification) async {
-    if (notification.isRead) return;
-    notification.isRead = true;
-    notifyListeners();
-    if (!kFirebaseConfigured || user == null) return;
+    if (!notification.isRead || !readNotificationIds.contains(notification.id)) {
+      notification.isRead = true;
+      readNotificationIds.add(notification.id);
+      notifyListeners();
+      await _saveSmartPrefs();
+    }
+    if (!kFirebaseConfigured ||
+        user == null ||
+        notification.customerId.isEmpty) {
+      return;
+    }
     try {
       await FirebaseFirestore.instance
           .collection('customer_notifications')
@@ -795,13 +815,50 @@ class CustomerStore extends ChangeNotifier {
     ]) {
       byId[item.id] = item;
     }
+    for (final item in byId.values) {
+      if (readNotificationIds.contains(item.id)) item.isRead = true;
+    }
     return byId.values.toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
   }
 
-  int get unreadCustomerNotificationCount =>
-      customerNotifications.where((item) => !item.isRead).length +
-      localBackInStockNotifications.where((item) => !item.isRead).length;
+  int get unreadCustomerNotificationCount => allNotifications
+      .where((item) =>
+          !item.isRead &&
+          (item.branchId == 'both' || item.branchId == selectedBranchId))
+      .length;
+
+  /// Existing active Admin promos stay visible on Home even when
+  /// they were created before promo notifications existed.
+  List<PromoCode> get visiblePromos {
+    final now = DateTime.now();
+    final promos = promoCodes
+        .where((promo) =>
+            promo.isActive &&
+            now.isBefore(promo.expiresAt) &&
+            (promo.maxUses == 0 || promo.usedCount < promo.maxUses))
+        .toList();
+    promos.sort((a, b) {
+      final unreadA = promoNotificationFor(a.code)?.isRead == false;
+      final unreadB = promoNotificationFor(b.code)?.isRead == false;
+      if (unreadA != unreadB) return unreadA ? -1 : 1;
+      final branchA = a.branchId == 'both' || a.branchId == selectedBranchId;
+      final branchB = b.branchId == 'both' || b.branchId == selectedBranchId;
+      if (branchA != branchB) return branchA ? -1 : 1;
+      return a.expiresAt.compareTo(b.expiresAt);
+    });
+    return promos;
+  }
+
+  AppNotification? promoNotificationFor(String code) {
+    final clean = normalizePromoCode(code);
+    for (final item in allNotifications) {
+      if (item.isPromo && normalizePromoCode(item.promoCode) == clean) {
+        return item;
+      }
+    }
+    return null;
+  }
   List<ShopReview> reviews = <ShopReview>[];
   List<ReferralRecord> referrals = <ReferralRecord>[];
   PromoCode? appliedPromo;
@@ -855,7 +912,7 @@ class CustomerStore extends ChangeNotifier {
     for (final promo in promoCodes.where((p) => p.isActive)) {
       if (normalizePromoCode(promo.code) == code || normalizePromoCode(promo.title) == code) {
         if (cartTotal < promo.minimumSpend) return '${promo.code} needs minimum spend ${money(promo.minimumSpend)}. Cart is ${money(cartTotal)}.';
-        if (!(promo.branchId == 'both' || promo.branchId == selectedBranchId)) return '${promo.code} is not valid for this branch.';
+        if (!(promo.branchId == 'both' || promo.branchId == selectedBranchId)) return '${promo.code} is for ${branchById(promo.branchId).name} only. Switch branch to use it.';
         if (!promo.validFor(cartTotal, selectedBranchId)) return '${promo.code} is expired or fully used.';
         appliedPromo = promo; notifyListeners(); return 'Promo applied: ${promo.code} - ${promo.label}';
       }
@@ -2308,6 +2365,9 @@ class CustomerStore extends ChangeNotifier {
       _subs.add(db.collection('notifications').where('isActive', isEqualTo: true).snapshots().listen((snap) {
         notifications = snap.docs.map((d) => AppNotification.fromMap(d.id, d.data())).where((n) => n.isActive).toList()
           ..sort((x, y) => y.createdAt.compareTo(x.createdAt));
+        for (final item in notifications) {
+          if (readNotificationIds.contains(item.id)) item.isRead = true;
+        }
         notifyListeners();
       }, onError: (Object error) {
         notifications = <AppNotification>[];
