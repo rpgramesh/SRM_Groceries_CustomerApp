@@ -128,43 +128,235 @@ class CustomerPageShell extends StatelessWidget {
             ],
           ),
           body: body,
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: actions.selectedTab,
-            onDestinationSelected: actions.onTab,
-            destinations: <NavigationDestination>[
-              NavigationDestination(
-                icon: const Icon(Icons.home_outlined),
-                selectedIcon: const Icon(Icons.home),
-                label: labels.home,
-              ),
-              NavigationDestination(
-                icon: const Icon(Icons.storefront_outlined),
-                selectedIcon: const Icon(Icons.storefront),
-                label: labels.shop,
-              ),
-              NavigationDestination(
-                icon: Badge(
-                  isLabelVisible: store.cartCount > 0,
-                  label: Text('${store.cartCount}'),
-                  child: const Icon(Icons.shopping_cart_outlined),
-                ),
-                selectedIcon: const Icon(Icons.shopping_cart),
-                label: labels.cart,
-              ),
-              NavigationDestination(
-                icon: const Icon(Icons.receipt_long_outlined),
-                selectedIcon: const Icon(Icons.receipt_long),
-                label: labels.orders,
-              ),
-              NavigationDestination(
-                icon: const Icon(Icons.person_outline),
-                selectedIcon: const Icon(Icons.person),
-                label: labels.profile,
-              ),
-            ],
-          ),
+          bottomNavigationBar: _bottomNav(),
         );
       },
+    );
+  }
+
+  Widget _bottomNav() {
+    final labels = store.labels;
+    final activeOrders = store.orders
+        .where((order) =>
+            order.status != 'completed' && order.status != 'cancelled')
+        .length;
+    final items = <({String label, String emoji, List<Color> colors, int badge})>[
+      (
+        label: labels.home,
+        emoji: '🏠',
+        colors: const <Color>[Color(0xFF7DD3FC), Color(0xFF2563EB)],
+        badge: 0,
+      ),
+      (
+        label: labels.shop,
+        emoji: '🏪',
+        colors: const <Color>[Color(0xFF6EE7B7), Color(0xFF059669)],
+        badge: 0,
+      ),
+      (
+        label: labels.cart,
+        emoji: '🛒',
+        colors: const <Color>[Color(0xFFFDBA74), Color(0xFFEA580C)],
+        badge: store.cartCount,
+      ),
+      (
+        label: labels.orders,
+        emoji: '🧾',
+        colors: const <Color>[Color(0xFFF9A8D4), Color(0xFFDB2777)],
+        badge: activeOrders,
+      ),
+      (
+        label: labels.profile,
+        emoji: '👤',
+        colors: const <Color>[Color(0xFFC4B5FD), Color(0xFF7C3AED)],
+        badge: 0,
+      ),
+    ];
+
+    return SafeArea(
+      top: false,
+      child: SizedBox(
+        height: 88,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: <Widget>[
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: 6,
+              top: 24,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: const Color(0xFFE3D5B8)),
+                  boxShadow: const <BoxShadow>[
+                    BoxShadow(
+                      color: Color(0x22000000),
+                      blurRadius: 14,
+                      offset: Offset(0, -3),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Positioned.fill(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: <Widget>[
+                  for (var i = 0; i < items.length; i++)
+                    Expanded(
+                      child: Semantics(
+                        button: true,
+                        selected: actions.selectedTab == i,
+                        label: items[i].label,
+                        child: InkWell(
+                          onTap: () => actions.onTab(i),
+                          borderRadius: BorderRadius.circular(20),
+                          child: SizedBox(
+                            height: 88,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: <Widget>[
+                                AnimatedContainer(
+                                  duration: const Duration(milliseconds: 260),
+                                  curve: Curves.easeOutCubic,
+                                  width: actions.selectedTab == i ? 54 : 40,
+                                  height: actions.selectedTab == i ? 54 : 36,
+                                  transform: Matrix4.translationValues(
+                                    0,
+                                    actions.selectedTab == i ? -10 : 0,
+                                    0,
+                                  ),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    shape: actions.selectedTab == i
+                                        ? BoxShape.circle
+                                        : BoxShape.rectangle,
+                                    borderRadius: actions.selectedTab == i
+                                        ? null
+                                        : BorderRadius.circular(11),
+                                    gradient: actions.selectedTab == i
+                                        ? null
+                                        : LinearGradient(
+                                            begin: Alignment.topLeft,
+                                            end: Alignment.bottomRight,
+                                            colors: items[i].colors,
+                                          ),
+                                    color: actions.selectedTab == i
+                                        ? kGreen
+                                        : null,
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: actions.selectedTab == i ? 4 : 1,
+                                    ),
+                                    boxShadow: <BoxShadow>[
+                                      BoxShadow(
+                                        color: actions.selectedTab == i
+                                            ? const Color(0x55173D2A)
+                                            : items[i]
+                                                .colors
+                                                .last
+                                                .withValues(alpha: 0.28),
+                                        blurRadius:
+                                            actions.selectedTab == i ? 12 : 6,
+                                        offset: Offset(
+                                          0,
+                                          actions.selectedTab == i ? 5 : 2.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Stack(
+                                    clipBehavior: Clip.none,
+                                    alignment: Alignment.center,
+                                    children: <Widget>[
+                                      Text(
+                                        items[i].emoji,
+                                        style: TextStyle(
+                                          fontSize:
+                                              actions.selectedTab == i ? 26 : 20,
+                                          height: 1,
+                                          shadows: const <Shadow>[
+                                            Shadow(
+                                              color: Color(0x33000000),
+                                              blurRadius: 1.5,
+                                              offset: Offset(0, 1),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      if (items[i].badge > 0)
+                                        Positioned(
+                                          right:
+                                              actions.selectedTab == i ? -8 : -10,
+                                          top:
+                                              actions.selectedTab == i ? -8 : -7,
+                                          child: Container(
+                                            constraints: const BoxConstraints(
+                                              minWidth: 18,
+                                              minHeight: 18,
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 4,
+                                            ),
+                                            alignment: Alignment.center,
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFB3261E),
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                              border: Border.all(
+                                                color: Colors.white,
+                                                width: 1.5,
+                                              ),
+                                            ),
+                                            child: Text(
+                                              items[i].badge > 99
+                                                  ? '99+'
+                                                  : '${items[i].badge}',
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w900,
+                                                height: 1,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                AnimatedDefaultTextStyle(
+                                  duration: const Duration(milliseconds: 220),
+                                  style: TextStyle(
+                                    color: actions.selectedTab == i
+                                        ? kGreen
+                                        : kMuted,
+                                    fontSize: 11,
+                                    height: 1,
+                                    fontWeight: actions.selectedTab == i
+                                        ? FontWeight.w900
+                                        : FontWeight.w700,
+                                  ),
+                                  child: Text(
+                                    items[i].label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const SizedBox(height: 9),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
