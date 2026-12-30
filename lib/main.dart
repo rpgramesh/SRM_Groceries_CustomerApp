@@ -477,6 +477,7 @@ class _CustomerShellState extends State<CustomerShell> {
               await store.placePickupOrder(
                 name: snapshot['name']?.toString() ?? 'Customer',
                 phone: snapshot['phone']?.toString() ?? '',
+                email: snapshot['email']?.toString() ?? '',
                 pickupTime:
                     snapshot['pickupTime']?.toString() ?? 'Today',
                 paymentProvider: 'stripe',
@@ -2493,16 +2494,74 @@ class _CustomerShellState extends State<CustomerShell> {
   }
 
   Future<void> _showCheckout() async {
+    // Sign-in gate: guests sign in first, cart preserved. Wait for
+    // a restoring session so a signed-in customer is never sent to
+    // sign-in by a refresh/hot-restart race.
+    if (store.firebaseReady) {
+      for (var attempt = 0;
+          attempt < 20 && store.authRestoring && store.user == null;
+          attempt++) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        if (!mounted) return;
+      }
+      if (store.user == null) {
+        await Navigator.of(context).push<bool>(
+          MaterialPageRoute<bool>(
+            builder: (_) => CustomerSignInPage(
+              store: store,
+              actions: _pushedChromeActions(),
+              checkoutGate: true,
+            ),
+          ),
+        );
+        if (!mounted) return;
+        if (store.user == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Please sign in to place your pickup order. '
+                'Your cart is saved.',
+              ),
+              duration: Duration(seconds: 6),
+            ),
+          );
+          return;
+        }
+        // Guest cart merges into the signed-in cart on sign-in;
+        // give that merge a moment before reading totals.
+        for (var attempt = 0;
+            attempt < 20 && store.cart.isEmpty;
+            attempt++) {
+          await Future<void>.delayed(
+              const Duration(milliseconds: 250));
+          if (!mounted) return;
+        }
+        if (store.cart.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Signed in. Your cart looks empty - add items, '
+                'then tap Checkout again.',
+              ),
+              duration: Duration(seconds: 6),
+            ),
+          );
+          return;
+        }
+      }
+    }
+    final profile = await store.checkoutProfile();
     final savedContact = await _savedCheckoutContact();
     if (!mounted) return;
     final nameController = TextEditingController(
-      text: savedContact.name.isNotEmpty
-          ? savedContact.name
-          : store.user?.displayName ?? '',
+      text: profile.name.isNotEmpty
+          ? profile.name
+          : savedContact.name,
     );
-    final initialPhone = savedContact.phone.isNotEmpty
-        ? savedContact.phone
-        : store.user?.phoneNumber ?? '';
+    final emailController = TextEditingController(text: profile.email);
+    final initialPhone = profile.phone.isNotEmpty
+        ? profile.phone
+        : savedContact.phone;
     final phoneController = TextEditingController(
       text: initialPhone.trim().startsWith('+61')
           ? initialPhone.trim()
@@ -2600,6 +2659,44 @@ class _CustomerShellState extends State<CustomerShell> {
                           : 'Enter a 10-digit Australian mobile '
                               'starting with 04',
                     ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: emailController,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.done,
+                      autofillHints: const <String>[
+                        AutofillHints.email,
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: 'Email',
+                        hintText: 'you@example.com',
+                        helperText:
+                            'From your account - edit if needed',
+                      ),
+                      validator: (value) {
+                        final email = (value ?? '').trim();
+                        final valid = RegExp(
+                          r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                        ).hasMatch(email);
+                        return valid
+                            ? null
+                            : 'Enter a valid email address';
+                      },
+                    ),
+                    if (store.user != null) ...<Widget>[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Signed in'
+                        '${profile.name.isNotEmpty ? ' as ${profile.name}' : ''}'
+                        ' - details filled from your account, '
+                        'edit before placing the order.',
+                        style: const TextStyle(
+                          color: kMuted,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 10),
                     Text(
                       'Pickup time - ${store.branch.name} '
@@ -2888,6 +2985,8 @@ class _CustomerShellState extends State<CustomerShell> {
                                             nameController.text.trim(),
                                         'phone':
                                             phoneController.text.trim(),
+                                        'email':
+                                            emailController.text.trim(),
                                         'pickupTime': selectedSlot,
                                         'substitutionPreference':
                                             substitution,
@@ -2907,8 +3006,7 @@ class _CustomerShellState extends State<CustomerShell> {
                                           '$origin/?stripe_embedded_return=1',
                                       customerName:
                                           nameController.text.trim(),
-                                      customerEmail:
-                                          store.user?.email ?? '',
+                                      customerEmail: emailController.text.trim(),
                                     );
                                     final paymentIntentId =
                                         result['paymentIntentId']
@@ -2983,6 +3081,8 @@ class _CustomerShellState extends State<CustomerShell> {
                                           nameController.text.trim(),
                                       phone:
                                           phoneController.text.trim(),
+                                      email:
+                                          emailController.text.trim(),
                                       pickupTime: selectedSlot,
                                       paymentProvider: 'stripe',
                                       paymentStatus: 'paid',
@@ -3031,6 +3131,7 @@ class _CustomerShellState extends State<CustomerShell> {
                                       await store.placePickupOrder(
                                     name: nameController.text.trim(),
                                     phone: phoneController.text.trim(),
+                                    email: emailController.text.trim(),
                                     pickupTime: selectedSlot,
                                     paymentProvider: 'stripe',
                                     paymentStatus: 'pending',
@@ -3114,6 +3215,7 @@ class _CustomerShellState extends State<CustomerShell> {
         order = await store.placePickupOrder(
           name: nameController.text.trim(),
           phone: phoneController.text.trim(),
+          email: emailController.text.trim(),
           pickupTime: selectedSlot,
           paymentProvider: 'counter',
           paymentStatus: 'pending',

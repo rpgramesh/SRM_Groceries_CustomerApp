@@ -12,10 +12,20 @@ import 'firebase_options.dart';
 import 'store.dart';
 
 class CustomerSignInPage extends StatefulWidget {
-  const CustomerSignInPage({super.key, required this.store, required this.actions});
+  const CustomerSignInPage({
+    super.key,
+    required this.store,
+    required this.actions,
+    this.checkoutGate = false,
+  });
 
   final CustomerStore store;
   final CustomerChromeActions actions;
+
+  /// True when opened from Cart checkout: sign-in is required to
+  /// place the order, so the guest option is hidden and the cart
+  /// (already saved on this device) is kept for after sign-in.
+  final bool checkoutGate;
 
   @override
   State<CustomerSignInPage> createState() => _CustomerSignInPageState();
@@ -87,7 +97,9 @@ class _CustomerSignInPageState extends State<CustomerSignInPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
         children: <Widget>[
-          const CustomerPageTitle(title: 'Sign in'),
+          CustomerPageTitle(
+            title: widget.checkoutGate ? 'Sign in to checkout' : 'Sign in',
+          ),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(18),
@@ -106,12 +118,16 @@ class _CustomerSignInPageState extends State<CustomerSignInPage> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    kFirebaseConfigured
-                        ? 'Sign in to link orders, loyalty points and '
-                            'saved cards to your account.'
-                        : 'Sample mode: sign-in setup is pending the '
-                            'client Firebase project. Buttons below '
-                            'explain the setup; guest mode works now.',
+                    widget.checkoutGate
+                        ? 'Please sign in to place this pickup order. '
+                            'Your cart is saved and will be ready at '
+                            'checkout after sign-in.'
+                        : kFirebaseConfigured
+                            ? 'Sign in to link orders, loyalty points and '
+                                'saved cards to your account.'
+                            : 'Sample mode: sign-in setup is pending the '
+                                'client Firebase project. Buttons below '
+                                'explain the setup; guest mode works now.',
                     style: const TextStyle(color: kMuted),
                   ),
                   const SizedBox(height: 16),
@@ -207,10 +223,11 @@ class _CustomerSignInPageState extends State<CustomerSignInPage> {
                           : 'New customer? Create account',
                     ),
                   ),
-                  const Divider(),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
+                  if (!widget.checkoutGate) ...<Widget>[
+                    const Divider(),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
                       onPressed: _busy
                           ? null
                           : () {
@@ -218,20 +235,29 @@ class _CustomerSignInPageState extends State<CustomerSignInPage> {
                               Navigator.of(context).pop(true);
                             },
                       icon: const Icon(Icons.shopping_basket_outlined),
-                      label: Text(
-                        kFirebaseConfigured
-                            ? 'Continue as guest'
-                            : 'Continue in sample / guest mode',
+                        label: Text(
+                          kFirebaseConfigured
+                              ? 'Continue as guest'
+                              : 'Continue in sample / guest mode',
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Guest can order and pay at counter. Loyalty points '
-                    'and saved cards need sign-in. Card details are '
-                    'never stored in this app.',
-                    style: TextStyle(color: kMuted, fontSize: 12.5),
-                  ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Guest can browse and build a cart. Sign-in is '
+                      'needed to place a pickup order, earn loyalty '
+                      'points and use saved cards. Card details are '
+                      'never stored in this app.',
+                      style: TextStyle(color: kMuted, fontSize: 12.5),
+                    ),
+                  ] else
+                    const Text(
+                      'After sign-in you will return to checkout with '
+                      'your name, mobile and email filled from your '
+                      'account. You can edit them before placing the '
+                      'order.',
+                      style: TextStyle(color: kMuted, fontSize: 12.5),
+                    ),
                   if (_message != null) ...<Widget>[
                     const SizedBox(height: 12),
                     Container(

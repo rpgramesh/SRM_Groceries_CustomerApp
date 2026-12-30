@@ -1226,6 +1226,7 @@ class CustomerStore extends ChangeNotifier {
   Future<ShopOrder> placePickupOrder({
     required String name,
     required String phone,
+    String email = '',
     required String pickupTime,
     String paymentProvider = 'counter',
     String paymentStatus = 'pending',
@@ -1234,6 +1235,17 @@ class CustomerStore extends ChangeNotifier {
     String? substitutionPreference,
     String? orderId,
   }) async {
+    // Checkout requires sign-in (Cart opens the sign-in page for
+    // guests and keeps their cart). Guard here too so no path can
+    // write a guest order: promo/gift/loyalty batch writes are
+    // signed-in-only in Firestore rules, which previously denied
+    // the whole guest order batch with permission-denied.
+    if (kFirebaseConfigured && user == null) {
+      throw StateError(
+          'Please sign in to place your pickup order. '
+          'Your cart, promo and points are saved - sign in and '
+          'tap Checkout again.');
+    }
     // Idempotency: the same orderId must never deduct gift card,
     // loyalty points or promo use twice (double tap, Stripe bank
     // redirect return, or retry after an ambiguous failure).
@@ -1323,6 +1335,9 @@ class CustomerStore extends ChangeNotifier {
       pickupCode: code,
       customerName: name,
       customerPhone: phone,
+      customerEmail: email.trim().isNotEmpty
+          ? email.trim()
+          : (user?.email ?? ''),
       customerId: user?.uid ?? account?.customerId ?? 'guest',
       items: items,
       total: payable,
@@ -1438,14 +1453,26 @@ class CustomerStore extends ChangeNotifier {
                   !entry.contains('on ${order.pickupCode} at'))
               .toList();
         }
-        lastError = 'Order NOT placed: cloud save failed. '
-            'Your cart, gift card, points and promo were kept - '
-            'check connection and tap again to retry. $error';
+        final denied = error.toString().contains('permission-denied') ||
+            error.toString().contains('PERMISSION_DENIED');
+        lastError = denied
+            ? 'Order NOT placed: your sign-in could not save this '
+                'order. Please sign out, sign in again, then tap '
+                'Checkout to retry. Your cart, gift card, points '
+                'and promo were kept.'
+            : 'Order NOT placed: cloud save failed. '
+                'Your cart, gift card, points and promo were kept - '
+                'check connection and tap again to retry.';
         notifyListeners();
         throw StateError(lastError!);
       }
     }
     orders = <ShopOrder>[order, ...orders];
+    await saveCheckoutProfile(
+      name: name,
+      phone: phone,
+      email: order.customerEmail,
+    );
     await _completeBackInStockForOrder(order);
     // Remember the checkout choice as the profile preference.
     await setSubstitutionPreference(chosenSubstitution);
@@ -1763,6 +1790,69 @@ class CustomerStore extends ChangeNotifier {
     return '$provider sign-in failed: $error';
   }
 
+  /// Signed-in checkout details from the account: customers/{uid}
+  /// profile first, then loyalty member, then Firebase Auth user.
+  /// Empty strings when a field is not known yet (checkout then
+  /// falls back to the device-saved contact and stays editable).
+  Future<({String name, String phone, String email})>
+      checkoutProfile() async {
+    final currentUser = user;
+    var name = currentUser?.displayName?.trim() ?? '';
+    var phone = currentUser?.phoneNumber?.trim() ?? '';
+    var email = currentUser?.email?.trim() ?? '';
+    final account = loyaltyAccount;
+    if (account != null &&
+        (currentUser == null || account.customerId == currentUser.uid)) {
+      if (name.isEmpty) name = account.name.trim();
+      if (email.isEmpty) email = account.email.trim();
+    }
+    if (kFirebaseConfigured && currentUser != null) {
+      try {
+        final doc = await FirebaseFirestore.instance
+            .collection('customers')
+            .doc(currentUser.uid)
+            .get();
+        final data = doc.data();
+        if (data != null) {
+          final profileName = (data['name'] ?? '').toString().trim();
+          final profilePhone = (data['phone'] ?? '').toString().trim();
+          final profileEmail = (data['email'] ?? '').toString().trim();
+          if (profileName.isNotEmpty) name = profileName;
+          if (profilePhone.isNotEmpty) phone = profilePhone;
+          if (profileEmail.isNotEmpty) email = profileEmail;
+        }
+      } catch (_) {
+        // Auth/loyalty values above still prefill checkout.
+      }
+    }
+    return (name: name, phone: phone, email: email);
+  }
+
+  /// Remember the edited checkout contact on the signed-in profile
+  /// so the next checkout prefills it. Best-effort: never fails an
+  /// already-placed order.
+  Future<void> saveCheckoutProfile({
+    required String name,
+    required String phone,
+    required String email,
+  }) async {
+    final currentUser = user;
+    if (!kFirebaseConfigured || currentUser == null) return;
+    try {
+      await FirebaseFirestore.instance
+          .collection('customers')
+          .doc(currentUser.uid)
+          .set(<String, dynamic>{
+        if (name.trim().isNotEmpty) 'name': name.trim(),
+        if (phone.trim().isNotEmpty) 'phone': phone.trim(),
+        if (email.trim().isNotEmpty) 'email': email.trim(),
+        'role': 'customer',
+        'homeBranchId': selectedBranchId,
+        'updatedAt': DateTime.now().toIso8601String(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
+  }
+
   /// Create/update customers/{uid} profile. Role is always customer;
   /// this app never grants staff/admin access.
   Future<void> _saveCustomerProfile(String provider) async {
@@ -1775,10 +1865,16 @@ class CustomerStore extends ChangeNotifier {
           .collection('customers')
           .doc(currentUser.uid)
           .set(<String, dynamic>{
-        'name': currentUser.displayName ?? '',
-        'email': currentUser.email ?? '',
-        'phone': currentUser.phoneNumber ?? '',
-        'photoUrl': currentUser.photoURL ?? '',
+        // Only write known values: a Google/email sign-in with no
+        // phone must not erase the mobile saved at checkout.
+        if ((currentUser.displayName ?? '').trim().isNotEmpty)
+          'name': currentUser.displayName!.trim(),
+        if ((currentUser.email ?? '').trim().isNotEmpty)
+          'email': currentUser.email!.trim(),
+        if ((currentUser.phoneNumber ?? '').trim().isNotEmpty)
+          'phone': currentUser.phoneNumber!.trim(),
+        if ((currentUser.photoURL ?? '').trim().isNotEmpty)
+          'photoUrl': currentUser.photoURL!.trim(),
         'role': 'customer',
         'provider': provider,
         'homeBranchId': selectedBranchId,

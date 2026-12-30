@@ -840,6 +840,7 @@ class ShopOrder {
     required this.pickupCode,
     required this.customerName,
     required this.customerPhone,
+    this.customerEmail = '',
     required this.customerId,
     required this.items,
     required this.total,
@@ -884,6 +885,7 @@ class ShopOrder {
   final String pickupCode;
   final String customerName;
   final String customerPhone;
+  final String customerEmail;
   final String customerId;
   final List<OrderItem> items;
   final double total;
@@ -983,6 +985,7 @@ class ShopOrder {
         'pickupCode': pickupCode,
         'customerName': customerName,
         'customerPhone': customerPhone,
+        'customerEmail': customerEmail,
         'customerId': customerId,
         'items': items.map((item) => item.toMap()).toList(),
         'total': total,
@@ -1054,6 +1057,7 @@ class ShopOrder {
       pickupCode: (map['pickupCode'] ?? id).toString(),
       customerName: (map['customerName'] ?? 'Customer').toString(),
       customerPhone: (map['customerPhone'] ?? '').toString(),
+      customerEmail: (map['customerEmail'] ?? '').toString(),
       customerId: (map['customerId'] ?? 'guest').toString(),
       items: items,
       total: (map['total'] as num?)?.toDouble() ?? 0,
