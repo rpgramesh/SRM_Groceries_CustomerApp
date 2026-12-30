@@ -353,10 +353,8 @@ class CustomerPageShell extends StatelessWidget {
 
   Widget _bottomNav() {
     final labels = store.labels;
-    final activeOrders = store.orders
-        .where((order) =>
-            order.status != 'completed' && order.status != 'cancelled')
-        .length;
+    // Badge follows the selected branch, like the Orders page.
+    final activeOrders = store.activeBranchOrderCount;
     final items = <({String label, String emoji, List<Color> colors, int badge})>[
       (
         label: labels.home,

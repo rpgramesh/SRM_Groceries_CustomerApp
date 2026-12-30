@@ -349,6 +349,18 @@ class CustomerStore extends ChangeNotifier {
   }
   List<ShopOrder> orders = <ShopOrder>[];
 
+  /// Orders for the currently selected pickup branch only. A
+  /// Cobblebank order must never show while Delahey is selected
+  /// (and vice versa); switching branch rebuilds Orders + badge.
+  List<ShopOrder> get branchOrders => orders
+      .where((order) => order.branchId == selectedBranchId)
+      .toList();
+
+  int get activeBranchOrderCount => branchOrders
+      .where((order) =>
+          order.status != 'completed' && order.status != 'cancelled')
+      .length;
+
   // ---- Smart features (v27) ----
   // Favourites / recently viewed / language / substitution preference
   // persist on this device (SharedPreferences) and, when signed in,

@@ -3452,11 +3452,14 @@ class _CustomerShellState extends State<CustomerShell> {
   }
 
   Widget _ordersPage() {
-    // Orders are account-specific: the live listener queries
-    // orders where customerId == signed-in uid, so a new account
-    // correctly starts empty and another account's orders never
-    // show here. Show loading until the first snapshot arrives
-    // instead of flashing the empty state.
+    // Orders are account-specific AND branch-specific: the live
+    // listener queries orders where customerId == signed-in uid,
+    // and this page shows only the selected branch, so a
+    // Cobblebank order never shows under Delahey. Switching the
+    // top branch selector updates this list immediately. Show
+    // loading until the first snapshot instead of flashing empty.
+    final branchOrders = store.branchOrders;
+    final otherBranchOrders = store.orders.length - branchOrders.length;
     if (store.user != null &&
         !store.ordersFromFirestore &&
         store.orders.isEmpty) {
@@ -3473,19 +3476,26 @@ class _CustomerShellState extends State<CustomerShell> {
         ),
       );
     }
-    if (store.orders.isEmpty) {
+    if (branchOrders.isEmpty) {
       return Column(
         children: <Widget>[
           Expanded(
             child: EmptyState(
             icon: Icons.receipt_long_outlined,
-            title: 'No ${labels.orders} yet',
+            title: 'No ${store.branch.name} ${labels.orders} yet',
             message: store.user == null
-                ? 'Sign in to see your pickup orders here.'
-                : 'This account has no pickup orders yet. '
-                    'Orders placed with another account will not '
-                    'appear here. Your first order will show here '
-                    'live, with ${labels.reorder} in one tap.',
+                ? 'Sign in to see your ${store.branch.name} '
+                    'pickup orders here.'
+                : otherBranchOrders > 0
+                    ? 'You have $otherBranchOrders order(s) at the '
+                        'other branch. Switch branch at the top to '
+                        'see them. Only ${store.branch.name} orders '
+                        'show here.'
+                    : 'This account has no ${store.branch.name} '
+                        'pickup orders yet. Orders placed with '
+                        'another account will not appear here. Your '
+                        'first ${store.branch.name} order will show '
+                        'here live, with ${labels.reorder} in one tap.',
             ),
           ),
           Padding(
@@ -3501,10 +3511,10 @@ class _CustomerShellState extends State<CustomerShell> {
     }
     return ListView.separated(
       padding: const EdgeInsets.all(12),
-      itemCount: store.orders.length,
+      itemCount: branchOrders.length,
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (context, index) {
-        final order = store.orders[index];
+        final order = branchOrders[index];
         return Card(
           margin: EdgeInsets.zero,
           child: Padding(
