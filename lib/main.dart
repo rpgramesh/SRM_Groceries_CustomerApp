@@ -3230,24 +3230,22 @@ class _CustomerShellState extends State<CustomerShell> {
   /// Pickup QR for this order. Staff scan it at the counter to
   /// verify the order and customer before completing pickup.
   /// The pickup code stays visible for manual entry.
-  Widget _pickupQrPanel(ShopOrder order) {
+  Widget _pickupQrPanel(ShopOrder order, {bool compact = false}) {
     final finished =
         order.status == 'completed' || order.status == 'cancelled';
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
+      width: compact ? 112 : 132,
+      padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
         color: const Color(0xFFF2F7F2),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFFE3D5B8)),
       ),
-      child: Wrap(
-        spacing: 14,
-        runSpacing: 10,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           Container(
-            padding: const EdgeInsets.all(6),
+            padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(10),
@@ -3255,68 +3253,50 @@ class _CustomerShellState extends State<CustomerShell> {
             ),
             child: QrImageView(
               data: order.pickupQrPayload,
-              size: 92,
+              size: compact ? 88 : 104,
               backgroundColor: Colors.white,
             ),
           ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 340),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  finished
-                      ? 'Pickup QR - ${order.pickupCode}'
-                      : 'Show this QR at pickup',
-                  style: const TextStyle(
-                    color: kGreen,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  finished
-                      ? 'This order is ${orderStatusLabel(order.status).toLowerCase()}. '
-                          'Keep the code for your records.'
-                      : 'Staff at ${order.branchName} scan this QR to '
-                          'verify your order and customer details '
-                          'before completing pickup.',
-                  style: const TextStyle(color: kMuted, fontSize: 12.5),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Pickup code: ${order.pickupCode}',
-                  style: const TextStyle(
-                    color: kGreen,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.6,
-                  ),
-                ),
-                if (order.pickupVerified)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 4),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Icon(Icons.verified,
-                            size: 16, color: Color(0xFF166534)),
-                        SizedBox(width: 4),
-                        Text(
-                          'Verified at counter',
-                          style: TextStyle(
-                            color: Color(0xFF166534),
-                            fontWeight: FontWeight.w900,
-                            fontSize: 12.5,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
+          const SizedBox(height: 6),
+          Text(
+            finished ? 'Pickup QR' : 'Show at pickup',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: kGreen,
+              fontSize: 13,
+              fontWeight: FontWeight.w900,
             ),
           ),
+          Text(
+            order.pickupCode,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: kGreen,
+              fontSize: 12,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 0.5,
+            ),
+          ),
+          if (order.pickupVerified)
+            const Padding(
+              padding: EdgeInsets.only(top: 3),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(Icons.verified,
+                      size: 14, color: Color(0xFF166534)),
+                  SizedBox(width: 3),
+                  Text(
+                    'Verified',
+                    style: TextStyle(
+                      color: Color(0xFF166534),
+                      fontWeight: FontWeight.w900,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -3365,7 +3345,7 @@ class _CustomerShellState extends State<CustomerShell> {
   Widget _orderItemRow(OrderItem item) {
     return Row(
       children: <Widget>[
-        OrderItemThumb(item: item, size: 30),
+        OrderItemThumb(item: item, size: 26),
         const SizedBox(width: 7),
         Expanded(
           child: Column(
@@ -3506,6 +3486,15 @@ class _CustomerShellState extends State<CustomerShell> {
                 // Status progress right under the header.
                 OrderStatusTimeline(status: order.status),
                 const SizedBox(height: 8),
+                LayoutBuilder(
+                  builder: (context, cardConstraints) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
                 // Big clock pickup time + countdown + big price.
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
@@ -3600,13 +3589,11 @@ class _CustomerShellState extends State<CustomerShell> {
                     fontSize: 12.5,
                   ),
                 ),
-                const SizedBox(height: 8),
-                _pickupQrPanel(order),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 // Items: two columns on desktop, one on mobile.
                 LayoutBuilder(
                   builder: (context, constraints) {
-                    if (constraints.maxWidth < 640) {
+                    if (constraints.maxWidth < 520) {
                       return Column(
                         children: <Widget>[
                           for (final item in order.items)
@@ -3625,7 +3612,7 @@ class _CustomerShellState extends State<CustomerShell> {
                         crossAxisCount: 2,
                         crossAxisSpacing: 14,
                         mainAxisSpacing: 5,
-                        mainAxisExtent: 42,
+                        mainAxisExtent: 38,
                       ),
                       itemCount: order.items.length,
                       itemBuilder: (context, itemIndex) =>
@@ -3669,6 +3656,18 @@ class _CustomerShellState extends State<CustomerShell> {
                       ],
                     ),
                   ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        _pickupQrPanel(
+                          order,
+                          compact: cardConstraints.maxWidth < 560,
+                        ),
+                      ],
+                    );
+                  },
+                ),
               ],
             ),
           ),
