@@ -3368,6 +3368,47 @@ class _CustomerShellState extends State<CustomerShell> {
               ),
             ],
           ),
+          if (order.loyaltyPointsRedeemed > 0 ||
+              order.loyaltyPointsEarned > 0) ...<Widget>[
+            const Padding(
+              padding: EdgeInsets.only(top: 6, bottom: 5),
+              child: Divider(height: 1, color: Color(0xFFE3D5B8)),
+            ),
+            const Icon(Icons.star, size: 16, color: kGold),
+            const SizedBox(height: 2),
+            if (order.loyaltyPointsRedeemed > 0)
+              Text(
+                '${order.loyaltyPointsRedeemed} pts redeemed\n'
+                '(-${money(order.loyaltyDiscount)})'
+                '${order.loyaltyRedeemRestored ? ' restored' : ''}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: kGold,
+                  fontSize: 11,
+                  height: 1.15,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            if (order.loyaltyPointsRedeemed > 0 &&
+                order.loyaltyPointsEarned > 0)
+              const SizedBox(height: 4),
+            if (order.loyaltyPointsEarned > 0)
+              Text(
+                order.status == 'completed' &&
+                        order.loyaltyEarnApplied &&
+                        !order.loyaltyEarnReversed
+                    ? '${order.loyaltyPointsEarned} pts earned'
+                    : 'About ${order.loyaltyPointsEarned} pts\n'
+                        'on completed pickup',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: kGreen,
+                  fontSize: 11,
+                  height: 1.15,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+          ],
         ],
       ),
       ),
@@ -3747,42 +3788,6 @@ class _CustomerShellState extends State<CustomerShell> {
                     );
                   },
                 ),
-                if (order.loyaltyPointsRedeemed > 0 ||
-                    order.loyaltyPointsEarned > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Wrap(
-                      spacing: 12,
-                      runSpacing: 2,
-                      children: <Widget>[
-                        if (order.loyaltyPointsRedeemed > 0)
-                          Text(
-                            'Loyalty: ${order.loyaltyPointsRedeemed} points '
-                            'redeemed (-${money(order.loyaltyDiscount)})'
-                            '${order.loyaltyRedeemRestored ? ' - restored' : ''}',
-                            style: const TextStyle(
-                              color: kGold,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        if (order.loyaltyPointsEarned > 0)
-                          Text(
-                            order.status == 'completed' &&
-                                    order.loyaltyEarnApplied &&
-                                    !order.loyaltyEarnReversed
-                                ? 'Loyalty: ${order.loyaltyPointsEarned} points earned'
-                                : 'Loyalty: about ${order.loyaltyPointsEarned} '
-                                    'points on completed pickup',
-                            style: const TextStyle(
-                              color: kGreen,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
                             ],
                           ),
                         ),
