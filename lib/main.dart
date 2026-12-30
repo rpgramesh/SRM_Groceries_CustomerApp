@@ -2498,13 +2498,17 @@ class _CustomerShellState extends State<CustomerShell> {
           builder: (context, setSheetState) {
             final viewInsetsBottom =
                 MediaQuery.of(context).viewInsets.bottom;
-            // Desktop/tablet checkout: name, mobile and email in
-            // one 3-column row to save space. Phones stack them.
+            // Name, mobile and email in one 3-column row on
+            // desktop, tablet and narrow windows. Only phones
+            // (under 440px) stack them.
             final checkoutDesktop =
-                MediaQuery.sizeOf(context).width >= 560;
+                MediaQuery.sizeOf(context).width >= 440;
             final nameField = TextFormField(
               controller: nameController,
-              decoration: const InputDecoration(labelText: 'Your name'),
+              decoration: InputDecoration(
+                labelText: 'Your name',
+                isDense: checkoutDesktop,
+              ),
               validator: (value) =>
                   (value == null || value.trim().isEmpty)
                       ? 'Enter your name'
@@ -2522,6 +2526,7 @@ class _CustomerShellState extends State<CustomerShell> {
               ],
               decoration: InputDecoration(
                 labelText: 'Mobile number',
+                isDense: checkoutDesktop,
                 hintText: '04xx xxx xxx',
                 helperText: checkoutDesktop
                     ? '10 digits'
@@ -2541,9 +2546,10 @@ class _CustomerShellState extends State<CustomerShell> {
               ],
               decoration: InputDecoration(
                 labelText: 'Email',
+                isDense: checkoutDesktop,
                 hintText: 'you@example.com',
                 helperText: checkoutDesktop
-                    ? 'From your account'
+                    ? 'Edit if needed'
                     : 'From your account - edit if needed',
               ),
               validator: (value) {
@@ -2594,9 +2600,9 @@ class _CustomerShellState extends State<CustomerShell> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Expanded(flex: 3, child: nameField),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 8),
                           Expanded(flex: 3, child: phoneField),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 8),
                           Expanded(flex: 4, child: emailField),
                         ],
                       )
