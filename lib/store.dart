@@ -1079,7 +1079,7 @@ class CustomerStore extends ChangeNotifier {
   /// refreshes. UPC-A / EAN-13 leading-zero forms match.
   Product? productByBarcode(String code) {
     for (final product in products) {
-      if (barcodeCodesMatch(product.internalBarcode, code) ||
+      if (barcodeCodesMatch(product.effectiveInternalBarcode, code) ||
           barcodeCodesMatch(product.barcode, code)) {
         return product;
       }
@@ -1159,6 +1159,8 @@ class CustomerStore extends ChangeNotifier {
             imageAsset: product.imageAsset,
             emoji: product.emoji,
             category: product.category,
+            internalBarcode: product.effectiveInternalBarcode,
+            manufacturerBarcode: product.barcode,
           ),
         );
       }

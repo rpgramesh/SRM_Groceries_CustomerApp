@@ -429,7 +429,7 @@ class _BarcodeScanPageState extends State<BarcodeScanPage> {
             Ean13Barcode(code: item.labelBarcode, height: 48),
             if (item.hasInternalBarcode)
               Text(
-                internalBarcodeLabel(item.internalBarcode),
+                internalBarcodeLabel(item.effectiveInternalBarcode),
                 style: const TextStyle(color: kMuted, fontSize: 12.5),
               ),
             if (item.barcode != null)

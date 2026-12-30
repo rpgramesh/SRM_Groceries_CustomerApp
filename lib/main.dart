@@ -1220,7 +1220,7 @@ class _CustomerShellState extends State<CustomerShell> {
             Ean13Barcode(code: product.labelBarcode, height: 52),
             if (product.hasInternalBarcode)
               Text(
-                internalBarcodeLabel(product.internalBarcode),
+                internalBarcodeLabel(product.effectiveInternalBarcode),
                 style: const TextStyle(color: kMuted, fontSize: 12.5),
               ),
             if (product.barcode != null)
@@ -2495,6 +2495,64 @@ class _CustomerShellState extends State<CustomerShell> {
           builder: (context, setSheetState) {
             final viewInsetsBottom =
                 MediaQuery.of(context).viewInsets.bottom;
+            // Desktop/tablet checkout: name, mobile and email in
+            // one 3-column row to save space. Phones stack them.
+            final checkoutDesktop =
+                MediaQuery.sizeOf(context).width >= 560;
+            final nameField = TextFormField(
+              controller: nameController,
+              decoration: const InputDecoration(labelText: 'Your name'),
+              validator: (value) =>
+                  (value == null || value.trim().isEmpty)
+                      ? 'Enter your name'
+                      : null,
+            );
+            final phoneField = TextFormField(
+              controller: phoneController,
+              keyboardType: TextInputType.phone,
+              textInputAction: TextInputAction.done,
+              autofillHints: const <String>[
+                AutofillHints.telephoneNumber,
+              ],
+              inputFormatters: const <TextInputFormatter>[
+                AuMobileInputFormatter(),
+              ],
+              decoration: InputDecoration(
+                labelText: 'Mobile number',
+                hintText: '04xx xxx xxx',
+                helperText: checkoutDesktop
+                    ? '10 digits'
+                    : 'Australian mobile - 10 digits',
+              ),
+              validator: (value) => isValidAuMobile(value ?? '')
+                  ? null
+                  : 'Enter a 10-digit Australian mobile '
+                      'starting with 04',
+            );
+            final emailField = TextFormField(
+              controller: emailController,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.done,
+              autofillHints: const <String>[
+                AutofillHints.email,
+              ],
+              decoration: InputDecoration(
+                labelText: 'Email',
+                hintText: 'you@example.com',
+                helperText: checkoutDesktop
+                    ? 'From your account'
+                    : 'From your account - edit if needed',
+              ),
+              validator: (value) {
+                final email = (value ?? '').trim();
+                final valid = RegExp(
+                  r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                ).hasMatch(email);
+                return valid
+                    ? null
+                    : 'Enter a valid email address';
+              },
+            );
             return Padding(
               padding: EdgeInsets.only(bottom: viewInsetsBottom),
               child: ConstrainedBox(
@@ -2528,59 +2586,24 @@ class _CustomerShellState extends State<CustomerShell> {
                       style: const TextStyle(color: kMuted, fontSize: 12.5),
                     ),
                     const SizedBox(height: 10),
-                    TextFormField(
-                      controller: nameController,
-                      decoration: const InputDecoration(labelText: 'Your name'),
-                      validator: (value) =>
-                          (value == null || value.trim().isEmpty)
-                              ? 'Enter your name'
-                              : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: phoneController,
-                      keyboardType: TextInputType.phone,
-                      textInputAction: TextInputAction.done,
-                      autofillHints: const <String>[
-                        AutofillHints.telephoneNumber,
-                      ],
-                      inputFormatters: const <TextInputFormatter>[
-                        AuMobileInputFormatter(),
-                      ],
-                      decoration: const InputDecoration(
-                        labelText: 'Mobile number',
-                        hintText: '04xx xxx xxx',
-                        helperText: 'Australian mobile - 10 digits',
-                      ),
-                      validator: (value) => isValidAuMobile(value ?? '')
-                          ? null
-                          : 'Enter a 10-digit Australian mobile '
-                              'starting with 04',
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: emailController,
-                      keyboardType: TextInputType.emailAddress,
-                      textInputAction: TextInputAction.done,
-                      autofillHints: const <String>[
-                        AutofillHints.email,
-                      ],
-                      decoration: const InputDecoration(
-                        labelText: 'Email',
-                        hintText: 'you@example.com',
-                        helperText:
-                            'From your account - edit if needed',
-                      ),
-                      validator: (value) {
-                        final email = (value ?? '').trim();
-                        final valid = RegExp(
-                          r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
-                        ).hasMatch(email);
-                        return valid
-                            ? null
-                            : 'Enter a valid email address';
-                      },
-                    ),
+                    if (checkoutDesktop)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Expanded(flex: 3, child: nameField),
+                          const SizedBox(width: 10),
+                          Expanded(flex: 3, child: phoneField),
+                          const SizedBox(width: 10),
+                          Expanded(flex: 4, child: emailField),
+                        ],
+                      )
+                    else ...<Widget>[
+                      nameField,
+                      const SizedBox(height: 10),
+                      phoneField,
+                      const SizedBox(height: 10),
+                      emailField,
+                    ],
                     if (store.user != null) ...<Widget>[
                       const SizedBox(height: 8),
                       Text(
@@ -3378,8 +3401,22 @@ class _CustomerShellState extends State<CustomerShell> {
                         OrderItemThumb(item: item, size: 32),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: Text(
-                              '${item.qty} x ${item.name} (${item.unit})'),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                  '${item.qty} x ${item.name} (${item.unit})'),
+                              Text(
+                                'Barcode: '
+                                '${internalBarcodeLabel(item.effectiveInternalBarcode)}',
+                                style: const TextStyle(
+                                  color: kMuted,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
