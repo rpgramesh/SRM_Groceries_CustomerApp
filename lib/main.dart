@@ -610,6 +610,7 @@ class _CustomerShellState extends State<CustomerShell> {
                 _setHeaderSearch(value, navigateToShop: true),
             onVoiceSearch: _toggleVoiceSearch,
             onScan: _openBarcodeScan,
+            onBranchChanged: (branchId) => _switchBranch(branchId),
           ),
           body: Column(
             children: <Widget>[
@@ -670,6 +671,12 @@ class _CustomerShellState extends State<CustomerShell> {
           if (mounted) _openBarcodeScan();
         });
       },
+      onBranchChanged: (branchId) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _switchBranch(branchId);
+        });
+      },
     );
   }
 
@@ -706,108 +713,6 @@ class _CustomerShellState extends State<CustomerShell> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Pickup branch: ${target.name}')),
-    );
-  }
-
-  Widget _branchSelector({
-    EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(12, 8, 12, 0),
-  }) {
-    return Padding(
-      padding: padding,
-      child: Row(
-        children: <Widget>[
-          for (final branch in kBranches) ...<Widget>[
-            Expanded(child: _branchButton(branch)),
-            if (branch.id != kBranches.last.id) const SizedBox(width: 8),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _branchButton(Branch branch) {
-    final selected = store.selectedBranchId == branch.id;
-    final settings = store.settingsByBranch[branch.id] ??
-        StoreSettings.forBranch(branch.id);
-    final open = settings.openNow;
-    final status = open
-        ? 'Open now - ${Branch.hourLabel(settings.openHour)}-'
-            '${Branch.hourLabel(settings.closeHour)}'
-        : 'Closed - opens ${Branch.hourLabel(settings.openHour)} - '
-            'closes ${Branch.hourLabel(settings.closeHour)}';
-    final foreground = selected ? Colors.white : kGreen;
-    return Material(
-      color: selected ? kGreen : Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => _switchBranch(branch.id),
-        child: Container(
-          height: 52,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected ? kGreen : const Color(0xFFE3D5B8),
-            ),
-          ),
-          child: Row(
-            children: <Widget>[
-              Icon(
-                selected
-                    ? Icons.check_circle
-                    : (open
-                        ? Icons.radio_button_unchecked
-                        : Icons.schedule),
-                size: 17,
-                color: foreground,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      branch.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: foreground,
-                        fontSize: 14,
-                        height: 1.05,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    Text(
-                      status,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: selected
-                            ? const Color(0xFFF3E8C8)
-                            : kMuted,
-                        fontSize: 10.5,
-                        height: 1.1,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (selected && settings.announcement.isNotEmpty)
-                Tooltip(
-                  message: settings.announcement,
-                  child: const Icon(
-                    Icons.campaign_outlined,
-                    size: 17,
-                    color: Color(0xFFF3E8C8),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 
@@ -1730,7 +1635,6 @@ class _CustomerShellState extends State<CustomerShell> {
   Widget _homePage() {
     return ListView(
       children: <Widget>[
-        _branchSelector(),
         _backInStockBanner(),
         _promoHomeSection(),
         _loyaltyStrip(),
@@ -2073,7 +1977,6 @@ class _CustomerShellState extends State<CustomerShell> {
   Widget _shopPage() {
     return Column(
       children: <Widget>[
-        _branchSelector(),
         _categoryChips(),
         Expanded(child: _productGrid(visibleProducts)),
       ],
@@ -2109,9 +2012,6 @@ class _CustomerShellState extends State<CustomerShell> {
     if (items.isEmpty) {
       return Column(
         children: <Widget>[
-          _branchSelector(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          ),
           const Expanded(
             child: EmptyState(
               icon: Icons.shopping_cart_outlined,
@@ -2131,9 +2031,6 @@ class _CustomerShellState extends State<CustomerShell> {
     }
     return Column(
       children: <Widget>[
-        _branchSelector(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-        ),
         Expanded(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
@@ -3828,7 +3725,6 @@ class _CustomerShellState extends State<CustomerShell> {
         const SizedBox(height: 12),
         _memberCardSection(),
         _parityProfileSection(),
-        _branchSelector(),
         const SectionTitle(title: 'Store information'),
         Card(
           child: Padding(

@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 
 import 'account_avatar.dart';
+import 'models.dart';
 import 'app_theme.dart';
 import 'store.dart';
 
@@ -23,6 +24,7 @@ class CustomerChromeActions {
     required this.onSearchSubmitted,
     required this.onVoiceSearch,
     required this.onScan,
+    required this.onBranchChanged,
   });
 
   final int selectedTab;
@@ -35,6 +37,10 @@ class CustomerChromeActions {
   final VoidCallback onVoiceSearch;
   final VoidCallback onScan;
 
+  /// Compact header branch dropdown selection. The shell keeps the
+  /// save-cart confirmation and per-branch cart switching logic.
+  final ValueChanged<String> onBranchChanged;
+
   CustomerChromeActions copyWith({VoidCallback? onScan}) {
     return CustomerChromeActions(
       selectedTab: selectedTab,
@@ -46,6 +52,7 @@ class CustomerChromeActions {
       onSearchSubmitted: onSearchSubmitted,
       onVoiceSearch: onVoiceSearch,
       onScan: onScan ?? this.onScan,
+      onBranchChanged: onBranchChanged,
     );
   }
 }
@@ -87,6 +94,10 @@ class CustomerPageShell extends StatelessWidget {
                   ),
                 ),
                 SizedBox(width: compact ? 6 : 10),
+                _branchDropdown(compact: compact),
+                SizedBox(width: compact ? 6 : 10),
+                // Search takes all remaining header width, expanding
+                // into the space the old large branch buttons used.
                 Expanded(child: _searchBox(context, compact: compact)),
               ],
             ),
@@ -131,6 +142,145 @@ class CustomerPageShell extends StatelessWidget {
           bottomNavigationBar: _bottomNav(),
         );
       },
+    );
+  }
+
+  /// Compact pickup-branch selector for the top navigation:
+  /// store icon + branch name + open/closed dot + chevron.
+  /// Tapping opens both branches with hours and address.
+  Widget _branchDropdown({required bool compact}) {
+    final selected = store.branch;
+    final settings = store.settings;
+    final open = settings.openNow;
+    return PopupMenuButton<String>(
+      tooltip: 'Pickup branch: ${selected.name}. Tap to change.',
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 6),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+      ),
+      onSelected: actions.onBranchChanged,
+      itemBuilder: (context) => <PopupMenuEntry<String>>[
+        for (final branch in kBranches)
+          PopupMenuItem<String>(
+            value: branch.id,
+            child: _branchMenuRow(branch),
+          ),
+      ],
+      child: Container(
+        constraints: BoxConstraints(maxWidth: compact ? 124 : 188),
+        height: compact ? 40 : 42,
+        padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 11),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(21),
+          border: Border.all(color: const Color(0xFFE3D5B8)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Icon(Icons.storefront_outlined,
+                size: 17, color: kGreen),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    selected.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: kGreen,
+                      fontSize: compact ? 12 : 13,
+                      height: 1.05,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  if (!compact)
+                    Text(
+                      open
+                          ? 'Open - closes '
+                              '${Branch.hourLabel(settings.closeHour)}'
+                          : 'Closed - opens '
+                              '${Branch.hourLabel(settings.openHour)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: kMuted,
+                        fontSize: 10.5,
+                        height: 1.1,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 4),
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: open
+                    ? const Color(0xFF1B7A43)
+                    : const Color(0xFFB3261E),
+              ),
+            ),
+            const Icon(Icons.keyboard_arrow_down,
+                size: 17, color: kGreen),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _branchMenuRow(Branch branch) {
+    final selected = store.selectedBranchId == branch.id;
+    final settings = store.settingsByBranch[branch.id] ??
+        StoreSettings.forBranch(branch.id);
+    final open = settings.openNow;
+    return Row(
+      children: <Widget>[
+        Icon(
+          selected
+              ? Icons.check_circle
+              : Icons.radio_button_unchecked,
+          size: 19,
+          color: kGreen,
+        ),
+        const SizedBox(width: 9),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                branch.name,
+                style: const TextStyle(
+                  color: kGreen,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              Text(
+                '${open ? 'Open now' : 'Closed'} - '
+                '${Branch.hourLabel(settings.openHour)}-'
+                '${Branch.hourLabel(settings.closeHour)}',
+                style: const TextStyle(
+                  color: kMuted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                branch.address,
+                style: const TextStyle(color: kMuted, fontSize: 11.5),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
