@@ -3230,10 +3230,65 @@ class _CustomerShellState extends State<CustomerShell> {
   /// Pickup QR for this order. Staff scan it at the counter to
   /// verify the order and customer before completing pickup.
   /// The pickup code stays visible for manual entry.
+  Future<void> _showPickupQrPopup(ShopOrder order) {
+    final width = MediaQuery.sizeOf(context).width;
+    final qrSize = width < 420 ? width - 112 : 320.0;
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text('Pickup QR - ${order.pickupCode}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFE3D5B8)),
+                ),
+                child: QrImageView(
+                  data: order.pickupQrPayload,
+                  size: qrSize,
+                  backgroundColor: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                order.pickupCode,
+                style: const TextStyle(
+                  color: kGreen,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1,
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Show this big QR at pickup for staff to scan.',
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   Widget _pickupQrPanel(ShopOrder order, {bool compact = false}) {
     final finished =
         order.status == 'completed' || order.status == 'cancelled';
-    return Container(
+    return InkWell(
+      onTap: () => _showPickupQrPopup(order),
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
       width: compact ? 112 : 132,
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
@@ -3297,7 +3352,24 @@ class _CustomerShellState extends State<CustomerShell> {
                 ],
               ),
             ),
+          const SizedBox(height: 2),
+          const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(Icons.zoom_in, size: 13, color: kGreen),
+              SizedBox(width: 2),
+              Text(
+                'Tap to enlarge',
+                style: TextStyle(
+                  color: kGreen,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
         ],
+      ),
       ),
     );
   }
