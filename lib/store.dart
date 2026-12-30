@@ -1022,7 +1022,9 @@ class CustomerStore extends ChangeNotifier {
   Future<void> _restoreGuestMode() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool('kisaan_guest_mode') == true && user == null) {
+      if (prefs.getBool('kisaan_guest_mode') == true &&
+          user == null &&
+          !authRestoring) {
         guestMode = true;
         authProviderLabel = kFirebaseConfigured ? 'guest' : 'sample';
         notifyListeners();
@@ -1034,6 +1036,14 @@ class CustomerStore extends ChangeNotifier {
       <StreamSubscription<dynamic>>[];
 
   bool get firebaseReady => kFirebaseConfigured;
+
+  /// Web sessions must survive refresh and browser reopen for
+  /// email, Google and Facebook alike. Set LOCAL immediately before
+  /// every sign-in/account creation as well as at startup.
+  Future<void> _ensurePersistentAuth() async {
+    if (!kIsWeb || !kFirebaseConfigured) return;
+    await FirebaseAuth.instance.setPersistence(Persistence.LOCAL);
+  }
 
   /// One-time guidance shown after email account creation.
   String? emailVerificationNotice;
@@ -1923,6 +1933,7 @@ class CustomerStore extends ChangeNotifier {
           'Authentication. Sample/guest mode works now.';
     }
     try {
+      await _ensurePersistentAuth();
       if (kIsWeb) {
         // Web: Firebase popup uses the Firebase project's Google
         // provider directly. google_sign_in on web would need a
@@ -1958,6 +1969,7 @@ class CustomerStore extends ChangeNotifier {
           'and add the Firebase config. Guest mode works now.';
     }
     try {
+      await _ensurePersistentAuth();
       final provider = FacebookAuthProvider()
         ..addScope('email')
         ..addScope('public_profile');
@@ -1979,6 +1991,7 @@ class CustomerStore extends ChangeNotifier {
           'Authentication. Guest mode works now.';
     }
     try {
+      await _ensurePersistentAuth();
       await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: email.trim(),
         password: password,
@@ -2068,6 +2081,7 @@ class CustomerStore extends ChangeNotifier {
           'Authentication. Guest mode works now.';
     }
     try {
+      await _ensurePersistentAuth();
       final result =
           await FirebaseAuth.instance.createUserWithEmailAndPassword(
         email: email.trim(),
@@ -2500,6 +2514,9 @@ class CustomerStore extends ChangeNotifier {
           authRestoring = false;
           if (authUser != null) {
             guestMode = false;
+            SharedPreferences.getInstance()
+                .then((prefs) => prefs.remove('kisaan_guest_mode'))
+                .catchError((Object _) => false);
             unawaited(_activateCartOwner(authUser.uid,
                 mergeGuestCart: true));
             final providers = authUser.providerData

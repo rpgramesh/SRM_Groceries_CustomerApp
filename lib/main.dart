@@ -2399,7 +2399,7 @@ class _CustomerShellState extends State<CustomerShell> {
     // sign-in by a refresh/hot-restart race.
     if (store.firebaseReady) {
       for (var attempt = 0;
-          attempt < 20 && store.authRestoring && store.user == null;
+          attempt < 120 && store.authRestoring && store.user == null;
           attempt++) {
         await Future<void>.delayed(const Duration(milliseconds: 250));
         if (!mounted) return;
@@ -3969,7 +3969,9 @@ class _CustomerShellState extends State<CustomerShell> {
     final name = user?.displayName?.trim().isNotEmpty == true
         ? user!.displayName!.trim()
         : user == null
-            ? 'Guest customer'
+            ? (store.authRestoring
+                ? 'Restoring your session...'
+                : 'Guest customer')
             : 'Kisaan customer';
     final email = user?.email ?? '';
     final photo = user?.photoURL;
@@ -4011,7 +4013,9 @@ class _CustomerShellState extends State<CustomerShell> {
                         email.isEmpty
                             ? store.guestMode
                                 ? 'Guest mode - pay at counter'
-                                : 'Sign in to link orders to your account'
+                                : store.authRestoring
+                                    ? 'Please wait - no need to sign in again'
+                                    : 'Sign in to link orders to your account'
                             : email,
                         style: const TextStyle(color: kMuted),
                       ),
@@ -4245,7 +4249,17 @@ class _CustomerShellState extends State<CustomerShell> {
       children: <Widget>[
         _accountCard(),
         const SizedBox(height: 12),
-        if (user == null)
+        if (user == null && store.authRestoring)
+          const FilledButton.icon(
+            onPressed: null,
+            icon: SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            label: Text('Restoring your session...'),
+          )
+        else if (user == null)
           FilledButton.icon(
             onPressed: () async {
               await Navigator.of(context).push<bool>(
