@@ -3589,15 +3589,18 @@ class _CustomerShellState extends State<CustomerShell> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
-                          Text(
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
                             order.pickupTime,
                             maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 22,
                               height: 1.05,
                               fontWeight: FontWeight.w900,
                               color: kGreen,
+                            ),
                             ),
                           ),
                           StreamBuilder<int>(
@@ -3672,33 +3675,75 @@ class _CustomerShellState extends State<CustomerShell> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                // Items: two columns on desktop, one on mobile.
+                // Items: fixed-height area so the card never grows
+                // with many items. Extra items scroll up/down
+                // inside this area only (two columns on desktop,
+                // one column on mobile).
                 LayoutBuilder(
                   builder: (context, constraints) {
-                    if (constraints.maxWidth < 520) {
-                      return Column(
-                        children: <Widget>[
-                          for (final item in order.items)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 5),
-                              child: _orderItemRow(item),
+                    final twoColumns = constraints.maxWidth >= 520;
+                    final rows = twoColumns
+                        ? (order.items.length + 1) ~/ 2
+                        : order.items.length;
+                    final visibleRows = rows > 4 ? 4 : rows;
+                    final areaHeight = visibleRows * 43.0;
+                    final Widget itemsView = twoColumns
+                        ? GridView.builder(
+                            primary: false,
+                            physics: const ClampingScrollPhysics(),
+                            padding: const EdgeInsets.only(right: 8),
+                            gridDelegate:
+                                const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 2,
+                              crossAxisSpacing: 14,
+                              mainAxisSpacing: 5,
+                              mainAxisExtent: 38,
                             ),
-                        ],
-                      );
-                    }
-                    return GridView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        crossAxisSpacing: 14,
-                        mainAxisSpacing: 5,
-                        mainAxisExtent: 38,
-                      ),
-                      itemCount: order.items.length,
-                      itemBuilder: (context, itemIndex) =>
-                          _orderItemRow(order.items[itemIndex]),
+                            itemCount: order.items.length,
+                            itemBuilder: (context, itemIndex) =>
+                                _orderItemRow(order.items[itemIndex]),
+                          )
+                        : ListView.builder(
+                            primary: false,
+                            physics: const ClampingScrollPhysics(),
+                            padding: const EdgeInsets.only(right: 8),
+                            itemCount: order.items.length,
+                            itemBuilder: (context, itemIndex) => Padding(
+                              padding: const EdgeInsets.only(bottom: 5),
+                              child: _orderItemRow(order.items[itemIndex]),
+                            ),
+                          );
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        SizedBox(
+                          height: areaHeight,
+                          child: Scrollbar(
+                            thumbVisibility: rows > 4,
+                            child: itemsView,
+                          ),
+                        ),
+                        if (rows > 4)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 2),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Icon(Icons.unfold_more,
+                                    size: 14, color: kMuted),
+                                SizedBox(width: 2),
+                                Text(
+                                  'Scroll items up / down',
+                                  style: TextStyle(
+                                    color: kMuted,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
                     );
                   },
                 ),
