@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -3148,7 +3149,28 @@ class _CustomerShellState extends State<CustomerShell> {
                       placedOrder.paymentStatus != 'paid'
                   ? 'Order placed - payment pending'
                   : 'Order placed'),
-          content: Text(
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                QrImageView(
+                  data: placedOrder.pickupQrPayload,
+                  size: 168,
+                  backgroundColor: Colors.white,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Show this QR at the counter. Staff scan it to '
+                  'verify your order before pickup.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: kGreen,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12.5,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
             'Pickup code: ${placedOrder.pickupCode}\n'
             'Branch: ${placedOrder.branchName}\n'
             '${placedOrder.branchAddress}\n'
@@ -3164,6 +3186,9 @@ class _CustomerShellState extends State<CustomerShell> {
             '${placedOrder.loyaltyPointsEarned > 0 ? 'Points to earn on pickup: about ${placedOrder.loyaltyPointsEarned}\n' : ''}'
             '\n'
             'Show the pickup code at Kisaan Foods, ${placedOrder.branchName}.',
+                ),
+              ],
+            ),
           ),
           actions: <Widget>[
             FilledButton(
@@ -3175,6 +3200,101 @@ class _CustomerShellState extends State<CustomerShell> {
       },
     );
     if (mounted) goTo(3);
+  }
+
+  /// Pickup QR for this order. Staff scan it at the counter to
+  /// verify the order and customer before completing pickup.
+  /// The pickup code stays visible for manual entry.
+  Widget _pickupQrPanel(ShopOrder order) {
+    final finished =
+        order.status == 'completed' || order.status == 'cancelled';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF2F7F2),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE3D5B8)),
+      ),
+      child: Wrap(
+        spacing: 14,
+        runSpacing: 10,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: <Widget>[
+          Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE3D5B8)),
+            ),
+            child: QrImageView(
+              data: order.pickupQrPayload,
+              size: 124,
+              backgroundColor: Colors.white,
+            ),
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 340),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  finished
+                      ? 'Pickup QR - ${order.pickupCode}'
+                      : 'Show this QR at pickup',
+                  style: const TextStyle(
+                    color: kGreen,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  finished
+                      ? 'This order is ${orderStatusLabel(order.status).toLowerCase()}. '
+                          'Keep the code for your records.'
+                      : 'Staff at ${order.branchName} scan this QR to '
+                          'verify your order and customer details '
+                          'before completing pickup.',
+                  style: const TextStyle(color: kMuted, fontSize: 12.5),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Pickup code: ${order.pickupCode}',
+                  style: const TextStyle(
+                    color: kGreen,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+                if (order.pickupVerified)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(Icons.verified,
+                            size: 16, color: Color(0xFF166534)),
+                        SizedBox(width: 4),
+                        Text(
+                          'Verified at counter',
+                          style: TextStyle(
+                            color: Color(0xFF166534),
+                            fontWeight: FontWeight.w900,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _ordersPage() {
@@ -3237,6 +3357,8 @@ class _CustomerShellState extends State<CustomerShell> {
                 ),
                 const SizedBox(height: 10),
                 OrderStatusTimeline(status: order.status),
+                const SizedBox(height: 10),
+                _pickupQrPanel(order),
                 const SizedBox(height: 8),
                 Text(
                   '${labels.substitutionTitle}: '

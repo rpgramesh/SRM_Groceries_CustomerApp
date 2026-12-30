@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -1330,9 +1331,18 @@ class CustomerStore extends ChangeNotifier {
     final account = canUseLoyalty ? loyaltyAccount : null;
     final code =
         'KF-${1000 + (DateTime.now().millisecondsSinceEpoch % 9000)}';
+    // Secure random token inside the pickup QR, so a guessed
+    // 4-digit pickup code alone cannot fake another order QR.
+    final tokenRandom = Random.secure();
+    const tokenChars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    final pickupToken = List<String>.generate(
+      16,
+      (_) => tokenChars[tokenRandom.nextInt(tokenChars.length)],
+    ).join();
     final order = ShopOrder(
       id: orderId ?? 'order-${DateTime.now().millisecondsSinceEpoch}',
       pickupCode: code,
+      pickupToken: pickupToken,
       customerName: name,
       customerPhone: phone,
       customerEmail: email.trim().isNotEmpty

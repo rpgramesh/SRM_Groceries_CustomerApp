@@ -1,7 +1,7 @@
 name: kisaan_foods_customer
 description: Kisaan Foods grocery pickup app for Cobblebank and Delahey branches.
 publish_to: 'none'
-version: 1.41.0+77
+version: 1.42.0+78
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -18,6 +18,8 @@ dependencies:
   intl: ^0.20.2
   http: ^1.2.2
   url_launcher: ^6.3.1
+  # Pickup order QR shown to customer / in Admin order detail.
+  qr_flutter: ^4.1.0
   # In-store barcode price scan (web + Android + iOS camera).
   mobile_scanner: ^7.4.2
   # Voice search in the header search box (mic fills the search field).

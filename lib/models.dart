@@ -838,6 +838,9 @@ class ShopOrder {
   ShopOrder({
     required this.id,
     required this.pickupCode,
+    this.pickupToken,
+    this.pickupVerifiedAt,
+    this.pickupVerifiedBy,
     required this.customerName,
     required this.customerPhone,
     this.customerEmail = '',
@@ -883,6 +886,26 @@ class ShopOrder {
 
   final String id;
   final String pickupCode;
+
+  /// Random per-order token inside the pickup QR. New orders get
+  /// a secure random token; orders placed before QR pickup have
+  /// none and fall back to the pickup code in the QR payload.
+  final String? pickupToken;
+
+  /// Set by Admin when the customer QR is scanned and verified
+  /// at pickup (or a manager override reason is recorded).
+  String? pickupVerifiedAt;
+  String? pickupVerifiedBy;
+
+  /// QR payload shown to the customer and scanned by Admin:
+  /// KISAAN-ORDER:<orderId>:<token-or-pickupCode>
+  String get pickupQrPayload {
+    final token = (pickupToken ?? '').trim();
+    return 'KISAAN-ORDER:$id:${token.isEmpty ? pickupCode : token}';
+  }
+
+  bool get pickupVerified =>
+      (pickupVerifiedAt ?? '').trim().isNotEmpty;
   final String customerName;
   final String customerPhone;
   final String customerEmail;
@@ -983,6 +1006,9 @@ class ShopOrder {
 
   Map<String, dynamic> toMap() => <String, dynamic>{
         'pickupCode': pickupCode,
+        'pickupToken': pickupToken,
+        'pickupVerifiedAt': pickupVerifiedAt,
+        'pickupVerifiedBy': pickupVerifiedBy,
         'customerName': customerName,
         'customerPhone': customerPhone,
         'customerEmail': customerEmail,
@@ -1055,6 +1081,9 @@ class ShopOrder {
     return ShopOrder(
       id: id,
       pickupCode: (map['pickupCode'] ?? id).toString(),
+      pickupToken: map['pickupToken']?.toString(),
+      pickupVerifiedAt: map['pickupVerifiedAt']?.toString(),
+      pickupVerifiedBy: map['pickupVerifiedBy']?.toString(),
       customerName: (map['customerName'] ?? 'Customer').toString(),
       customerPhone: (map['customerPhone'] ?? '').toString(),
       customerEmail: (map['customerEmail'] ?? '').toString(),
