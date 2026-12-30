@@ -72,7 +72,7 @@ class AppLabels {
     'popular': 'Popular groceries', 'seeAll': 'See all', 'offers': 'Offers',
     'checkout': 'Checkout', 'pickupCheckout': 'Pickup checkout',
     'yourCart': 'Your cart', 'items': 'Items', 'notifyMe': 'Notify me',
-    'soldOut': 'Sold out', 'reorder': 'Reorder again', 'language': 'Language',
+    'soldOut': 'Sold out', 'reorder': 'Reorder', 'language': 'Language',
     'substitutionTitle': 'If an item is unavailable',
     'sub_allow_similar': 'Allow similar',
     'sub_call_me': 'Call me',
