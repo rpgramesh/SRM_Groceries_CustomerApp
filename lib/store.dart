@@ -1035,6 +1035,16 @@ class CustomerStore extends ChangeNotifier {
 
   bool get firebaseReady => kFirebaseConfigured;
 
+  /// One-time guidance shown after email account creation.
+  String? emailVerificationNotice;
+
+  bool get emailVerified => user?.emailVerified ?? false;
+
+  bool get isEmailPasswordUser =>
+      user?.providerData
+          .any((info) => info.providerId == 'password') ??
+      false;
+
   User? get user {
     if (!kFirebaseConfigured) return null;
     try {
@@ -1995,9 +2005,79 @@ class CustomerStore extends ChangeNotifier {
       if (name.trim().isNotEmpty) {
         await result.user?.updateDisplayName(name.trim());
       }
+      // Send Firebase verification email straight away. Account
+      // still works for ordering; Account details shows the
+      // verified / not verified status with a resend button.
+      var verificationSent = false;
+      try {
+        await result.user?.sendEmailVerification();
+        verificationSent = true;
+      } catch (_) {
+        verificationSent = false;
+      }
+      emailVerificationNotice = verificationSent
+          ? 'Account created. We sent a verification email to '
+              '${email.trim()}. Open it and tap the verify link. '
+              'If you cannot see it in a few minutes, check your '
+              'Spam / Junk folder and mark it Not spam. You can '
+              'resend it any time from Profile - Account details.'
+          : 'Account created, but the verification email could '
+              'not be sent just now. Go to Profile - Account '
+              'details and tap Resend verification. Check Spam / '
+              'Junk if it does not arrive.';
       return _afterSignIn('email');
     } catch (error) {
       return _authSetupMessage(error, 'Email');
+    }
+  }
+
+  /// Resend the Firebase verification email to the signed-in
+  /// email/password user. Returns a plain message to show.
+  Future<String> resendEmailVerification() async {
+    final current = user;
+    if (current == null) {
+      return 'Please sign in first, then resend verification.';
+    }
+    try {
+      await current.reload();
+    } catch (_) {
+      // Reload failure should not block a resend attempt.
+    }
+    final refreshed = FirebaseAuth.instance.currentUser ?? current;
+    if (refreshed.emailVerified) {
+      notifyListeners();
+      return 'Your email is already verified.';
+    }
+    try {
+      await refreshed.sendEmailVerification();
+      notifyListeners();
+      return 'Verification email sent to ${refreshed.email}. '
+          'Open it and tap the verify link. If you cannot see '
+          'it in a few minutes, check Spam / Junk and mark it '
+          'Not spam.';
+    } catch (error) {
+      return 'Could not send verification email just now. '
+          'Wait a minute and try again. $error';
+    }
+  }
+
+  /// Reload the user after they tap the verify link in email,
+  /// so Account details flips to Verified without re-login.
+  Future<String> refreshEmailVerification() async {
+    final current = user;
+    if (current == null) return 'Please sign in first.';
+    try {
+      await current.reload();
+      notifyListeners();
+      final verified =
+          FirebaseAuth.instance.currentUser?.emailVerified ?? false;
+      return verified
+          ? 'Email verified. Thank you.'
+          : 'Not verified yet. Open the verification email and '
+              'tap the link, check Spam / Junk if you cannot '
+              'find it, then tap I have verified again.';
+    } catch (error) {
+      return 'Could not check verification just now. $error';
     }
   }
 

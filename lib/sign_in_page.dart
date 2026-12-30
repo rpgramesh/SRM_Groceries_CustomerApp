@@ -56,6 +56,26 @@ class _CustomerSignInPageState extends State<CustomerSignInPage> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (message == null) {
+      final notice = widget.store.emailVerificationNotice;
+      widget.store.emailVerificationNotice = null;
+      if (notice != null && notice.isNotEmpty) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            icon: const Icon(Icons.mark_email_read_outlined,
+                color: kGreen, size: 44),
+            title: const Text('Verify your email'),
+            content: Text(notice),
+            actions: <Widget>[
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted) return;
+      }
       Navigator.of(context).pop(true);
     } else {
       setState(() => _message = message);
@@ -212,6 +232,16 @@ class _CustomerSignInPageState extends State<CustomerSignInPage> {
                       ),
                     ),
                   ),
+                  if (_createAccount)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text(
+                        'After creating your account we will email '
+                        'you a verification link. Check your inbox '
+                        'and Spam / Junk folder.',
+                        style: TextStyle(color: kMuted, fontSize: 12.5),
+                      ),
+                    ),
                   TextButton(
                     onPressed: _busy
                         ? null

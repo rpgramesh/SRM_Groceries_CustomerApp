@@ -177,6 +177,8 @@ class _CustomerShellState extends State<CustomerShell> {
   String? _lastScrolledCategory;
   Timer? _branchStatusTimer;
   String _branchStatusSignature = '';
+  bool _verificationBusy = false;
+  String? _verificationMessage;
 
 
   AppLabels get labels => store.labels;
@@ -3914,6 +3916,118 @@ class _CustomerShellState extends State<CustomerShell> {
             const Divider(height: 24),
             _accountDetailRow(Icons.person_outline, 'Name', name),
             _accountDetailRow(Icons.email_outlined, 'Email', email),
+            if (user != null && email.isNotEmpty) ...<Widget>[
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Icon(
+                      store.emailVerified
+                          ? Icons.verified
+                          : Icons.mark_email_unread_outlined,
+                      size: 19,
+                      color: store.emailVerified
+                          ? const Color(0xFF166534)
+                          : const Color(0xFFB45309),
+                    ),
+                    const SizedBox(width: 10),
+                    const SizedBox(
+                      width: 112,
+                      child: Text('Email status',
+                          style: TextStyle(
+                              color: kMuted,
+                              fontWeight: FontWeight.w700)),
+                    ),
+                    Expanded(
+                      child: Text(
+                        store.emailVerified
+                            ? 'Verified'
+                            : 'Not verified',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          color: store.emailVerified
+                              ? const Color(0xFF166534)
+                              : const Color(0xFFB45309),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (!store.emailVerified) ...<Widget>[
+                const Padding(
+                  padding: EdgeInsets.only(left: 29, bottom: 6),
+                  child: Text(
+                    'Open the verification email we sent and tap '
+                    'the verify link. Cannot find it? Check '
+                    'Spam / Junk and mark it Not spam.',
+                    style: TextStyle(color: kMuted, fontSize: 12.5),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(left: 29, bottom: 6),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: <Widget>[
+                      FilledButton.icon(
+                        onPressed: _verificationBusy
+                            ? null
+                            : () async {
+                                setState(() {
+                                  _verificationBusy = true;
+                                  _verificationMessage = null;
+                                });
+                                final message = await store
+                                    .resendEmailVerification();
+                                if (!mounted) return;
+                                setState(() {
+                                  _verificationBusy = false;
+                                  _verificationMessage = message;
+                                });
+                              },
+                        icon: const Icon(Icons.send_outlined, size: 17),
+                        label: Text(_verificationBusy
+                            ? 'Please wait...'
+                            : 'Resend verification'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _verificationBusy
+                            ? null
+                            : () async {
+                                setState(() {
+                                  _verificationBusy = true;
+                                  _verificationMessage = null;
+                                });
+                                final message = await store
+                                    .refreshEmailVerification();
+                                if (!mounted) return;
+                                setState(() {
+                                  _verificationBusy = false;
+                                  _verificationMessage = message;
+                                });
+                              },
+                        icon: const Icon(Icons.refresh, size: 17),
+                        label: const Text('I have verified'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (_verificationMessage != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 29, bottom: 6),
+                  child: Text(
+                    _verificationMessage!,
+                    style: const TextStyle(
+                      color: kGreen,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+            ],
             _accountDetailRow(Icons.badge_outlined, 'Role', 'customer'),
             _accountDetailRow(
                 Icons.login_outlined, 'Provider', store.accountProvider),
