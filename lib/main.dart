@@ -3253,7 +3253,7 @@ class _CustomerShellState extends State<CustomerShell> {
             ),
             child: QrImageView(
               data: order.pickupQrPayload,
-              size: 124,
+              size: 92,
               backgroundColor: Colors.white,
             ),
           ),
@@ -3320,6 +3320,83 @@ class _CustomerShellState extends State<CustomerShell> {
     );
   }
 
+  /// Parse "Today 3:30 pm" / "Tomorrow 10:00 am" pickup labels
+  /// relative to the day the order was placed.
+  DateTime? _pickupDateTime(ShopOrder order) {
+    final label = order.pickupTime.trim().toLowerCase();
+    final match = RegExp(
+      r'^(today|tomorrow|tmrw)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)$',
+    ).firstMatch(label);
+    if (match == null) return null;
+    var hour = int.parse(match.group(2)!);
+    final minute = int.parse(match.group(3) ?? '0');
+    final meridiem = match.group(4)!;
+    if (meridiem == 'pm' && hour < 12) hour += 12;
+    if (meridiem == 'am' && hour == 12) hour = 0;
+    final base = DateTime(
+      order.createdAt.year,
+      order.createdAt.month,
+      order.createdAt.day,
+    );
+    final dayOffset = match.group(1) == 'today' ? 0 : 1;
+    return base.add(Duration(days: dayOffset, hours: hour, minutes: minute));
+  }
+
+  String? _pickupCountdownLabel(ShopOrder order) {
+    if (order.status == 'completed' || order.status == 'cancelled') {
+      return null;
+    }
+    if (order.status == 'ready') return 'Ready for pickup now';
+    final pickupAt = _pickupDateTime(order);
+    if (pickupAt == null) return null;
+    final remaining = pickupAt.difference(DateTime.now());
+    if (remaining.isNegative) return 'Pickup time reached';
+    final days = remaining.inDays;
+    final hours = remaining.inHours % 24;
+    final minutes = remaining.inMinutes % 60;
+    if (days > 0) return 'Pickup in ${days}d ${hours}h';
+    if (hours > 0) return 'Pickup in ${hours}h ${minutes}m';
+    if (minutes > 0) return 'Pickup in ${minutes}m';
+    return 'Pickup in under 1m';
+  }
+
+  Widget _orderItemRow(OrderItem item) {
+    return Row(
+      children: <Widget>[
+        OrderItemThumb(item: item, size: 30),
+        const SizedBox(width: 7),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                '${item.qty} x ${item.name}${item.unit.isEmpty ? '' : ' (${item.unit})'}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                'Barcode: '
+                '${internalBarcodeLabel(item.effectiveInternalBarcode)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: kMuted,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _ordersPage() {
     if (store.orders.isEmpty) {
       return EmptyState(
@@ -3329,135 +3406,227 @@ class _CustomerShellState extends State<CustomerShell> {
       );
     }
     return ListView.separated(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(12),
       itemCount: store.orders.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 12),
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (context, index) {
         final order = store.orders[index];
         return Card(
+          margin: EdgeInsets.zero,
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Row(
+                // Header: code + status + Reorder together at top.
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        'Pickup code ${order.pickupCode}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w900,
-                          color: kGreen,
-                          fontSize: 16,
-                        ),
+                    Text(
+                      'Pickup code ${order.pickupCode}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w900,
+                        color: kGreen,
+                        fontSize: 16,
                       ),
                     ),
                     Chip(
                       label: Text(orderStatusLabel(order.status)),
                       visualDensity: VisualDensity.compact,
+                      materialTapTargetSize:
+                          MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                      ),
+                      onPressed: () {
+                        final added = store.reorder(order);
+                        goTo(2);
+                        _snack(added == 0
+                            ? 'Nothing from this order is available at '
+                                '${store.branch.name} right now.'
+                            : '$added item(s) added to ${store.branch.name} '
+                                '${labels.cart}. Sold-out items were skipped.');
+                      },
+                      icon: const Icon(Icons.replay, size: 16),
+                      label: Text(labels.reorder),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
-                Text(
-                  '${order.branchName} pickup - ${order.pickupTime} - '
-                  '${order.itemCount} items - ${money(order.total)}',
-                  style: const TextStyle(color: kMuted),
+                // Status progress right under the header.
+                OrderStatusTimeline(status: order.status),
+                const SizedBox(height: 8),
+                // Big clock pickup time + countdown + big price.
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: <Widget>[
+                    const Icon(Icons.schedule,
+                        size: 34, color: kGreen),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            order.pickupTime,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 22,
+                              height: 1.05,
+                              fontWeight: FontWeight.w900,
+                              color: kGreen,
+                            ),
+                          ),
+                          StreamBuilder<int>(
+                            stream: Stream<int>.periodic(
+                              const Duration(seconds: 30),
+                              (tick) => tick,
+                            ),
+                            builder: (context, snapshot) {
+                              final countdown =
+                                  _pickupCountdownLabel(order);
+                              if (countdown == null) {
+                                return const SizedBox.shrink();
+                              }
+                              return Text(
+                                countdown,
+                                style: const TextStyle(
+                                  color: Color(0xFFB45309),
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          money(order.total),
+                          style: const TextStyle(
+                            fontSize: 22,
+                            height: 1.05,
+                            fontWeight: FontWeight.w900,
+                            color: kGreen,
+                          ),
+                        ),
+                        Text(
+                          '${order.itemCount} items',
+                          style: const TextStyle(
+                            color: kMuted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 4),
                 Text(
-                  order.branchAddress,
+                  '${order.branchName} pickup - ${order.branchAddress}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: kMuted, fontSize: 12.5),
                 ),
                 Text(
                   'Payment: ${order.paymentMethod} - '
                   '${order.paymentStatusLabel}'
-                  '${order.refundAmount > 0 ? ' - refund ${money(order.refundAmount)}' : ''}',
+                  '${order.refundAmount > 0 ? ' - refund ${money(order.refundAmount)}' : ''}'
+                  ' - ${labels.substitutionTitle}: '
+                  '${labels.substitutionLabel(order.substitutionPreference)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: kGreen,
                     fontWeight: FontWeight.w800,
                     fontSize: 12.5,
                   ),
                 ),
-                const SizedBox(height: 10),
-                OrderStatusTimeline(status: order.status),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 _pickupQrPanel(order),
                 const SizedBox(height: 8),
-                Text(
-                  '${labels.substitutionTitle}: '
-                  '${labels.substitutionLabel(order.substitutionPreference)}',
-                  style: const TextStyle(
-                    color: kMuted,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                  ),
+                // Items: two columns on desktop, one on mobile.
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth < 640) {
+                      return Column(
+                        children: <Widget>[
+                          for (final item in order.items)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 5),
+                              child: _orderItemRow(item),
+                            ),
+                        ],
+                      );
+                    }
+                    return GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        crossAxisSpacing: 14,
+                        mainAxisSpacing: 5,
+                        mainAxisExtent: 42,
+                      ),
+                      itemCount: order.items.length,
+                      itemBuilder: (context, itemIndex) =>
+                          _orderItemRow(order.items[itemIndex]),
+                    );
+                  },
                 ),
-                const SizedBox(height: 8),
-                for (final item in order.items)
+                if (order.loyaltyPointsRedeemed > 0 ||
+                    order.loyaltyPointsEarned > 0)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Row(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Wrap(
+                      spacing: 12,
+                      runSpacing: 2,
                       children: <Widget>[
-                        OrderItemThumb(item: item, size: 32),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Text(
-                                  '${item.qty} x ${item.name} (${item.unit})'),
-                              Text(
-                                'Barcode: '
-                                '${internalBarcodeLabel(item.effectiveInternalBarcode)}',
-                                style: const TextStyle(
-                                  color: kMuted,
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
+                        if (order.loyaltyPointsRedeemed > 0)
+                          Text(
+                            'Loyalty: ${order.loyaltyPointsRedeemed} points '
+                            'redeemed (-${money(order.loyaltyDiscount)})'
+                            '${order.loyaltyRedeemRestored ? ' - restored' : ''}',
+                            style: const TextStyle(
+                              color: kGold,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
-                        ),
+                        if (order.loyaltyPointsEarned > 0)
+                          Text(
+                            order.status == 'completed' &&
+                                    order.loyaltyEarnApplied &&
+                                    !order.loyaltyEarnReversed
+                                ? 'Loyalty: ${order.loyaltyPointsEarned} points earned'
+                                : 'Loyalty: about ${order.loyaltyPointsEarned} '
+                                    'points on completed pickup',
+                            style: const TextStyle(
+                              color: kGreen,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
                       ],
                     ),
                   ),
-                if (order.loyaltyPointsRedeemed > 0)
-                  Text(
-                    'Loyalty: ${order.loyaltyPointsRedeemed} points '
-                    'redeemed (-${money(order.loyaltyDiscount)})'
-                    '${order.loyaltyRedeemRestored ? ' - restored' : ''}',
-                    style: const TextStyle(
-                      color: kGold,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                if (order.loyaltyPointsEarned > 0)
-                  Text(
-                    order.status == 'completed' &&
-                            order.loyaltyEarnApplied &&
-                            !order.loyaltyEarnReversed
-                        ? 'Loyalty: ${order.loyaltyPointsEarned} points earned'
-                        : 'Loyalty: about ${order.loyaltyPointsEarned} '
-                            'points on completed pickup',
-                    style: const TextStyle(
-                      color: kGreen,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () {
-                    final added = store.reorder(order);
-                    goTo(2);
-                    _snack(added == 0
-                        ? 'Nothing from this order is available at '
-                            '${store.branch.name} right now.'
-                        : '$added item(s) added to ${store.branch.name} '
-                            '${labels.cart}. Sold-out items were skipped.');
-                  },
-                  icon: const Icon(Icons.replay),
-                  label: Text(labels.reorder),
-                ),
               ],
             ),
           ),
