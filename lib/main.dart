@@ -2038,50 +2038,51 @@ class _CustomerShellState extends State<CustomerShell> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
             children: <Widget>[
-              Text(
-                labels.items,
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                  color: kGreen,
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: <Widget>[
+                    for (var index = 0; index < items.length; index++) ...<Widget>[
+                      if (index > 0)
+                        const Divider(height: 1, indent: 62, endIndent: 12),
+                      ListTile(
+                        dense: true,
+                        visualDensity: const VisualDensity(vertical: -1),
+                        contentPadding:
+                            const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                        leading: OrderItemThumb(item: items[index], size: 38),
+                        title: Text(
+                          items[index].name,
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        subtitle: Text(
+                          '${items[index].unit} - ${money(items[index].price)} each'
+                          '${store.productById(items[index].productId) != null && store.productById(items[index].productId)!.lowAt(store.selectedBranchId) ? '\nOnly ${store.productById(items[index].productId)!.stockAt(store.selectedBranchId)} left at ${store.branch.name}' : ''}',
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Text(
+                              money(items[index].lineTotal),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w900,
+                                color: kGreen,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            if (store.productById(items[index].productId) != null)
+                              _qtyStepper(
+                                store.productById(items[index].productId)!,
+                                items[index].qty,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              const SizedBox(height: 8),
-              for (final item in items)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Card(
-                    child: ListTile(
-                      leading: OrderItemThumb(item: item, size: 40),
-                      title: Text(
-                        item.name,
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      subtitle: Text(
-                        '${item.unit} - ${money(item.price)} each'
-                        '${store.productById(item.productId) != null && store.productById(item.productId)!.lowAt(store.selectedBranchId) ? '\nOnly ${store.productById(item.productId)!.stockAt(store.selectedBranchId)} left at ${store.branch.name}' : ''}',
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Text(
-                            money(item.lineTotal),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w900,
-                              color: kGreen,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          if (store.productById(item.productId) != null)
-                            _qtyStepper(
-                              store.productById(item.productId)!,
-                              item.qty,
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+              const SizedBox(height: 12),
               _loyaltyCartCard(),
               const SizedBox(height: 12),
               _promoGiftCartCard(),
