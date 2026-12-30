@@ -2589,12 +2589,29 @@ class _CustomerShellState extends State<CustomerShell> {
                         color: kGreen,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    if (store.user != null) ...<Widget>[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Signed in'
+                        '${profile.name.isNotEmpty ? ' as ${profile.name}' : ''}'
+                        ' - details filled from your account, '
+                        'edit before placing the order.',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: kMuted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          height: 1.1,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 2),
                     Text(
                       'Pickup from ${store.branch.name}',
                       style: const TextStyle(color: kMuted, fontSize: 12.5),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     if (checkoutDesktop)
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2612,20 +2629,6 @@ class _CustomerShellState extends State<CustomerShell> {
                       phoneField,
                       const SizedBox(height: 10),
                       emailField,
-                    ],
-                    if (store.user != null) ...<Widget>[
-                      const SizedBox(height: 8),
-                      Text(
-                        'Signed in'
-                        '${profile.name.isNotEmpty ? ' as ${profile.name}' : ''}'
-                        ' - details filled from your account, '
-                        'edit before placing the order.',
-                        style: const TextStyle(
-                          color: kMuted,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
                     ],
                     const SizedBox(height: 10),
                     Text(
