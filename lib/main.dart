@@ -4260,7 +4260,7 @@ class _CustomerShellState extends State<CustomerShell> {
         _accountCard(),
         const SizedBox(height: 12),
         if (user == null && store.authRestoring)
-          const FilledButton.icon(
+          FilledButton.icon(
             onPressed: null,
             icon: SizedBox(
               width: 18,
