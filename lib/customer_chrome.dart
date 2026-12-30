@@ -74,69 +74,76 @@ class CustomerPageShell extends StatelessWidget {
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
-        final labels = store.labels;
-        final compact = MediaQuery.sizeOf(context).width < 620;
+        final width = MediaQuery.sizeOf(context).width;
+        // Responsive header tiers:
+        // - desktop (>=620): one row, branch pill 192 wide with hours.
+        // - compact (480-619): one row, branch pill 156 wide. The old
+        //   124 cap truncated "Cobblebank" to "Cobbleb..." at ~579px.
+        // - narrow (<480): two rows - logo + full-width branch pill +
+        //   cart/avatar, then full-width search below - so the branch
+        //   name and search both stay fully readable on phones.
+        final compact = width < 620;
+        final narrow = width < 480;
         return Scaffold(
-          appBar: AppBar(
-            automaticallyImplyLeading: false,
-            toolbarHeight: compact ? 58 : 64,
-            titleSpacing: compact ? 8 : 12,
-            title: Row(
-              children: <Widget>[
-                InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () => actions.onTab(0),
-                  child: KisaanLogo(
-                    compact: true,
-                    onDark: true,
-                    heightOverride: compact ? 29 : 38,
-                    horizontalPaddingOverride: compact ? 5 : 8,
+          appBar: PreferredSize(
+            preferredSize: Size.fromHeight(narrow ? 108 : (compact ? 58 : 64)),
+            child: Material(
+              color: kGreen,
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    compact ? 8 : 12,
+                    narrow ? 8 : 0,
+                    compact ? 8 : 12,
+                    narrow ? 8 : 0,
+                  ),
+                  child: Center(
+                    child: narrow
+                        ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Row(
+                              children: <Widget>[
+                                _logo(compact: true),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: _branchDropdown(
+                                    width: null,
+                                    showHours: width >= 400,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                _cartButton(compact: true),
+                                _avatar(compact: true),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            _searchBox(context, compact: true),
+                          ],
+                        )
+                      : Row(
+                          children: <Widget>[
+                            _logo(compact: compact),
+                            SizedBox(width: compact ? 6 : 10),
+                            _branchDropdown(
+                              width: compact ? 156 : 192,
+                              showHours: !compact,
+                              fontSize: compact ? 12.5 : 13,
+                            ),
+                            SizedBox(width: compact ? 6 : 10),
+                            // Search takes all remaining header width.
+                            Expanded(
+                              child: _searchBox(context, compact: compact),
+                            ),
+                            _cartButton(compact: compact),
+                            _avatar(compact: compact),
+                          ],
+                        ),
                   ),
                 ),
-                SizedBox(width: compact ? 6 : 10),
-                _branchDropdown(compact: compact),
-                SizedBox(width: compact ? 6 : 10),
-                // Search takes all remaining header width, expanding
-                // into the space the old large branch buttons used.
-                Expanded(child: _searchBox(context, compact: compact)),
-              ],
+              ),
             ),
-            actions: <Widget>[
-              IconButton(
-                tooltip: labels.cart,
-                padding: EdgeInsets.zero,
-                constraints: BoxConstraints.tightFor(
-                  width: compact ? 38 : 48,
-                  height: compact ? 42 : 48,
-                ),
-                onPressed: () => actions.onTab(2),
-                icon: Badge(
-                  isLabelVisible: store.cartCount > 0,
-                  label: Text('${store.cartCount}'),
-                  child: const Icon(Icons.shopping_cart_outlined),
-                ),
-              ),
-              Padding(
-                padding: EdgeInsets.only(right: compact ? 8 : 12),
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: () => actions.onTab(4),
-                  child: Tooltip(
-                    message: store.user?.displayName ?? 'Profile',
-                    child: AccountAvatar(
-                      photoUrl: store.user?.photoURL,
-                      initial:
-                          store.user?.displayName?.trim().isNotEmpty == true
-                              ? store.user!.displayName!.trim()[0]
-                              : 'G',
-                      radius: compact ? 16 : 17,
-                      backgroundColor: kGold,
-                      foregroundColor: kGreen,
-                    ),
-                  ),
-                ),
-              ),
-            ],
           ),
           body: body,
           bottomNavigationBar: _bottomNav(),
@@ -145,10 +152,68 @@ class CustomerPageShell extends StatelessWidget {
     );
   }
 
-  /// Compact pickup-branch selector for the top navigation:
-  /// store icon + branch name + open/closed dot + chevron.
-  /// Tapping opens both branches with hours and address.
-  Widget _branchDropdown({required bool compact}) {
+  Widget _logo({required bool compact}) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => actions.onTab(0),
+      child: KisaanLogo(
+        compact: true,
+        onDark: true,
+        heightOverride: compact ? 29 : 38,
+        horizontalPaddingOverride: compact ? 5 : 8,
+      ),
+    );
+  }
+
+  Widget _cartButton({required bool compact}) {
+    return IconButton(
+      tooltip: store.labels.cart,
+      padding: EdgeInsets.zero,
+      constraints: BoxConstraints.tightFor(
+        width: compact ? 38 : 48,
+        height: compact ? 42 : 48,
+      ),
+      onPressed: () => actions.onTab(2),
+      icon: Badge(
+        isLabelVisible: store.cartCount > 0,
+        label: Text('${store.cartCount}'),
+        child: const Icon(
+          Icons.shopping_cart_outlined,
+          color: Colors.white,
+        ),
+      ),
+    );
+  }
+
+  Widget _avatar({required bool compact}) {
+    return InkWell(
+      customBorder: const CircleBorder(),
+      onTap: () => actions.onTab(4),
+      child: Tooltip(
+        message: store.user?.displayName ?? 'Profile',
+        child: AccountAvatar(
+          photoUrl: store.user?.photoURL,
+          initial: store.user?.displayName?.trim().isNotEmpty == true
+              ? store.user!.displayName!.trim()[0]
+              : 'G',
+          radius: compact ? 16 : 17,
+          backgroundColor: kGold,
+          foregroundColor: kGreen,
+        ),
+      ),
+    );
+  }
+
+  /// Pickup-branch selector for the top navigation:
+  /// store icon + full branch name + open/closed dot + chevron.
+  /// [width] is fixed in the one-row header (wide enough for
+  /// "Cobblebank" in full) and null/expanded in the two-row phone
+  /// header. Tapping opens both branches with hours and address.
+  Widget _branchDropdown({
+    required double? width,
+    required bool showHours,
+    required double fontSize,
+  }) {
     final selected = store.branch;
     final settings = store.settings;
     final open = settings.openNow;
@@ -168,9 +233,9 @@ class CustomerPageShell extends StatelessWidget {
           ),
       ],
       child: Container(
-        constraints: BoxConstraints(maxWidth: compact ? 124 : 188),
-        height: compact ? 40 : 42,
-        padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 11),
+        width: width,
+        height: 42,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(21),
@@ -182,7 +247,7 @@ class CustomerPageShell extends StatelessWidget {
             const Icon(Icons.storefront_outlined,
                 size: 17, color: kGreen),
             const SizedBox(width: 5),
-            Flexible(
+            Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -190,15 +255,16 @@ class CustomerPageShell extends StatelessWidget {
                   Text(
                     selected.name,
                     maxLines: 1,
+                    softWrap: false,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: kGreen,
-                      fontSize: compact ? 12 : 13,
+                      fontSize: fontSize,
                       height: 1.05,
                       fontWeight: FontWeight.w900,
                     ),
                   ),
-                  if (!compact)
+                  if (showHours)
                     Text(
                       open
                           ? 'Open - closes '
@@ -206,6 +272,7 @@ class CustomerPageShell extends StatelessWidget {
                           : 'Closed - opens '
                               '${Branch.hourLabel(settings.openHour)}',
                       maxLines: 1,
+                      softWrap: false,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: kMuted,

@@ -134,7 +134,8 @@ class CategoryImageChip extends StatelessWidget {
       child: ChoiceChip(
         avatar: CircleAvatar(
           radius: 11,
-          backgroundColor: Colors.white,
+          backgroundColor:
+              selected ? const Color(0xFFF3E8C8) : Colors.white,
           child: Text(categoryIconEmoji(category, emoji), style: const TextStyle(fontSize: 13, height: 1)),
         ),
         label: Text(
@@ -144,7 +145,21 @@ class CategoryImageChip extends StatelessWidget {
         ),
         selected: selected,
         onSelected: onSelected,
-        labelStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+        // Explicit colours: the selected chip is dark green, so its
+        // label must be white. A colourless labelStyle here overrode
+        // the theme selected label colour and left dark text on the
+        // dark green chip (unreadable "All").
+        selectedColor: kGreen,
+        backgroundColor: Colors.white,
+        checkmarkColor: Colors.white,
+        side: BorderSide(
+          color: selected ? kGreen : const Color(0xFFE8DCC0),
+        ),
+        labelStyle: TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w800,
+          color: selected ? Colors.white : kGreen,
+        ),
         labelPadding: const EdgeInsets.symmetric(horizontal: 2),
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
