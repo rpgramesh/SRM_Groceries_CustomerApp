@@ -3400,11 +3400,51 @@ class _CustomerShellState extends State<CustomerShell> {
   }
 
   Widget _ordersPage() {
+    // Orders are account-specific: the live listener queries
+    // orders where customerId == signed-in uid, so a new account
+    // correctly starts empty and another account's orders never
+    // show here. Show loading until the first snapshot arrives
+    // instead of flashing the empty state.
+    if (store.user != null &&
+        !store.ordersFromFirestore &&
+        store.orders.isEmpty) {
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            CircularProgressIndicator(color: kGreen),
+            SizedBox(height: 12),
+            Text('Loading your orders...',
+                style: TextStyle(
+                    color: kMuted, fontWeight: FontWeight.w700)),
+          ],
+        ),
+      );
+    }
     if (store.orders.isEmpty) {
-      return EmptyState(
-        icon: Icons.receipt_long_outlined,
-        title: 'No ${labels.orders} yet',
-        message: 'Your pickup orders will appear here. ${labels.reorder} in one tap.',
+      return Column(
+        children: <Widget>[
+          Expanded(
+            child: EmptyState(
+            icon: Icons.receipt_long_outlined,
+            title: 'No ${labels.orders} yet',
+            message: store.user == null
+                ? 'Sign in to see your pickup orders here.'
+                : 'This account has no pickup orders yet. '
+                    'Orders placed with another account will not '
+                    'appear here. Your first order will show here '
+                    'live, with ${labels.reorder} in one tap.',
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 24),
+            child: FilledButton.icon(
+            onPressed: () => goTo(1),
+            icon: const Icon(Icons.storefront_outlined),
+              label: const Text('Start shopping'),
+            ),
+          ),
+        ],
       );
     }
     return ListView.separated(
