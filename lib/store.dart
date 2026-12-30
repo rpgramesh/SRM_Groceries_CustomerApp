@@ -1989,6 +1989,77 @@ class CustomerStore extends ChangeNotifier {
     }
   }
 
+
+  /// Send the verification email. First choice is our server, which
+  /// generates the Firebase link and sends it from the Kisaan domain
+  /// via Resend - Firebase's default noreply@groceriesapps.
+  /// firebaseapp.com mail is often spam-filtered or rejected, so
+  /// customers may never see it. If the server sender is not set up
+  /// yet (503), fall back to Firebase's own email with a continue
+  /// URL back to the shop. Returns (sent, viaServer, errorCode).
+  Future<(bool, bool, String)> _sendVerificationEmail(User target) async {
+    try {
+      final token = await target.getIdToken();
+      final response = await http
+          .post(
+            Uri.parse(
+                '$kPaymentServerBaseUrl/customer-email/resend-verification'),
+            headers: {
+              'Content-Type': 'application/json',
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+            body: '{}',
+          )
+          .timeout(const Duration(seconds: 20));
+      if (response.statusCode == 200) return (true, true, '');
+      if (response.statusCode == 429) {
+        return (false, true, 'too-many-requests');
+      }
+      // 503 = custom sender not configured yet; other errors also
+      // fall through to the Firebase email below.
+    } catch (_) {
+      // Network/server problem: fall through to Firebase email.
+    }
+    try {
+      await FirebaseAuth.instance.setLanguageCode('en');
+      await target.sendEmailVerification(
+        ActionCodeSettings(
+          url: 'https://groceriescustomerapp.vercel.app/',
+          handleCodeInApp: false,
+        ),
+      );
+      return (true, false, '');
+    } on FirebaseAuthException catch (error) {
+      if (error.code == 'unauthorized-continue-uri' ||
+          error.code == 'invalid-continue-uri') {
+        // Continue URL domain not in Firebase Authorized domains:
+        // retry with the default Firebase action URL.
+        try {
+          await target.sendEmailVerification();
+          return (true, false, '');
+        } on FirebaseAuthException catch (retryError) {
+          return (false, false, retryError.code);
+        }
+      }
+      return (false, false, error.code);
+    } catch (_) {
+      return (false, false, 'unknown');
+    }
+  }
+
+  String _verificationSentMessage(String email, bool viaServer) {
+    if (viaServer) {
+      return 'Verification email sent to $email from Kisaan Foods. '
+          'Open it and tap Verify my email. If you cannot see it in '
+          'a few minutes, check Spam / Junk and mark it Not spam.';
+    }
+    return 'Verification email sent to $email. It comes from '
+        'noreply@groceriesapps.firebaseapp.com with subject '
+        '"Verify your email for Kisaan Foods" - search All Mail and '
+        'Spam / Junk for that sender, and mark it Not spam.';
+  }
+
   Future<String?> createAccountWithEmail(
       String email, String password, String name) async {
     if (!kFirebaseConfigured) {
@@ -2009,22 +2080,21 @@ class CustomerStore extends ChangeNotifier {
       // still works for ordering; Account details shows the
       // verified / not verified status with a resend button.
       var verificationSent = false;
-      try {
-        await result.user?.sendEmailVerification();
-        verificationSent = true;
-      } catch (_) {
-        verificationSent = false;
+      var viaServer = false;
+      final newUser = result.user;
+      if (newUser != null) {
+        final outcome = await _sendVerificationEmail(newUser);
+        verificationSent = outcome.$1;
+        viaServer = outcome.$2;
       }
       emailVerificationNotice = verificationSent
-          ? 'Account created. We sent a verification email to '
-              '${email.trim()}. Open it and tap the verify link. '
-              'If you cannot see it in a few minutes, check your '
-              'Spam / Junk folder and mark it Not spam. You can '
-              'resend it any time from Profile - Account details.'
+          ? 'Account created. '
+              '${_verificationSentMessage(email.trim(), viaServer)} '
+              'You can resend it any time from Profile - Account '
+              'details.'
           : 'Account created, but the verification email could '
               'not be sent just now. Go to Profile - Account '
-              'details and tap Resend verification. Check Spam / '
-              'Junk if it does not arrive.';
+              'details and tap Resend verification.';
       return _afterSignIn('email');
     } catch (error) {
       return _authSetupMessage(error, 'Email');
@@ -2048,17 +2118,19 @@ class CustomerStore extends ChangeNotifier {
       notifyListeners();
       return 'Your email is already verified.';
     }
-    try {
-      await refreshed.sendEmailVerification();
-      notifyListeners();
-      return 'Verification email sent to ${refreshed.email}. '
-          'Open it and tap the verify link. If you cannot see '
-          'it in a few minutes, check Spam / Junk and mark it '
-          'Not spam.';
-    } catch (error) {
-      return 'Could not send verification email just now. '
-          'Wait a minute and try again. $error';
+    final outcome = await _sendVerificationEmail(refreshed);
+    notifyListeners();
+    if (outcome.$1) {
+      return _verificationSentMessage(
+          refreshed.email ?? '', outcome.$2);
     }
+    if (outcome.$3 == 'too-many-requests') {
+      return 'Too many verification emails requested. Wait a few '
+          'minutes, check All Mail and Spam / Junk for '
+          'noreply@groceriesapps.firebaseapp.com, then try again.';
+    }
+    return 'Could not send verification email just now '
+        '(error: ${outcome.$3}). Wait a minute and try again.';
   }
 
   /// Reload the user after they tap the verify link in email,
