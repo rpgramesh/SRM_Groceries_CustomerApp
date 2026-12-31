@@ -3,6 +3,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -62,7 +63,7 @@ class KisaanCustomerApp extends StatelessWidget {
       title: 'Kisaan Foods',
       debugShowCheckedModeBanner: false,
       theme: kisaanTheme(),
-      home: const CustomerShell(),
+      home: const SplashGate(child: CustomerShell()),
     );
   }
 }
@@ -4460,4 +4461,403 @@ class _MemberCodePainter extends CustomPainter {
   @override
   bool shouldRepaint(_MemberCodePainter oldDelegate) =>
       oldDelegate.code != code;
+}
+
+// ---------------------------------------------------------------------------
+// Splash: scooter rider delivering groceries, exact Kisaan logo, premium
+// green/gold. Tap or Skip to enter early; honours reduced-motion setting.
+// ---------------------------------------------------------------------------
+
+class SplashGate extends StatefulWidget {
+  const SplashGate({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<SplashGate> createState() => _SplashGateState();
+}
+
+class _SplashGateState extends State<SplashGate>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  Timer? _timer;
+  bool _done = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2600),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final reduceMotion = MediaQuery.of(context).disableAnimations;
+      if (reduceMotion) {
+        _controller.value = 1;
+        _timer = Timer(const Duration(milliseconds: 900), _finish);
+      } else {
+        _controller.forward();
+        _timer = Timer(const Duration(milliseconds: 2800), _finish);
+      }
+    });
+  }
+
+  void _finish() {
+    if (!mounted || _done) return;
+    setState(() => _done = true);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_done) return widget.child;
+    return Scaffold(
+      body: GestureDetector(
+        onTap: _finish,
+        child: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF173D2A), Color(0xFF0F2B1D)],
+            ),
+          ),
+          child: SafeArea(
+            child: Stack(
+              children: [
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 28),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 22, vertical: 14),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFFBF2),
+                              borderRadius: BorderRadius.circular(22),
+                              border: Border.all(
+                                  color: const Color(0xFFC9A227), width: 1.6),
+                              boxShadow: const [
+                                BoxShadow(
+                                    color: Color(0x55000000),
+                                    blurRadius: 24,
+                                    offset: Offset(0, 10)),
+                              ],
+                            ),
+                            child: Image.asset(
+                              'assets/images/kisaan_logo.png',
+                              height: 74,
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          AnimatedBuilder(
+                            animation: _controller,
+                            builder: (context, _) => CustomPaint(
+                              size: const Size(double.infinity, 210),
+                              painter: _ScooterPainter(_controller.value),
+                            ),
+                          ),
+                          const Text(
+                            'Fresh groceries, on the way',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Color(0xFFFFFBF2),
+                              fontSize: 21,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Cobblebank  •  Delahey  •  Pickup',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Color(0xFFC9A227),
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.1,
+                            ),
+                          ),
+                          const SizedBox(height: 22),
+                          SizedBox(
+                            width: 150,
+                            child: AnimatedBuilder(
+                              animation: _controller,
+                              builder: (context, _) =>
+                                  LinearProgressIndicator(
+                                value: _controller.value,
+                                minHeight: 4,
+                                backgroundColor: const Color(0x33FFFFFF),
+                                valueColor: const AlwaysStoppedAnimation(
+                                    Color(0xFFC9A227)),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 18,
+                  bottom: 16,
+                  child: TextButton(
+                    onPressed: _finish,
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFFFFFBF2),
+                      side: const BorderSide(color: Color(0x66C9A227)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999)),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 8),
+                    ),
+                    child: const Text('Skip',
+                        style: TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ScooterPainter extends CustomPainter {
+  _ScooterPainter(this.t);
+  final double t; // 0..1
+
+  static const _green = Color(0xFF2E7D52);
+  static const _darkGreen = Color(0xFF173D2A);
+  static const _gold = Color(0xFFC9A227);
+  static const _cream = Color(0xFFFFFBF2);
+  static const _skin = Color(0xFFB07A4F);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final roadY = size.height - 34;
+    // Sun / glow
+    canvas.drawCircle(
+      Offset(w * 0.82, 42),
+      26,
+      Paint()..color = _gold.withValues(alpha: 0.9),
+    );
+    canvas.drawCircle(
+      Offset(w * 0.82, 42),
+      40,
+      Paint()..color = _gold.withValues(alpha: 0.18),
+    );
+    // Distant shop awnings
+    final awning = Paint()..color = _cream.withValues(alpha: 0.14);
+    for (var i = 0; i < 4; i++) {
+      final x = 14.0 + i * (w - 28) / 4;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTWH(x, roadY - 74, (w - 60) / 4, 74),
+            const Radius.circular(8)),
+        awning,
+      );
+    }
+    // Road
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          Rect.fromLTWH(0, roadY, w, 10), const Radius.circular(5)),
+      Paint()..color = _cream.withValues(alpha: 0.22),
+    );
+    final dashPaint = Paint()
+      ..color = _gold
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round;
+    final dashOffset = (t * 260) % 56;
+    for (var x = -56.0 + dashOffset; x < w; x += 56) {
+      canvas.drawLine(Offset(x, roadY + 5), Offset(x + 28, roadY + 5),
+          dashPaint);
+    }
+
+    // Scooter travels in from the left and settles centre.
+    final travel = Curves.easeOutCubic.transform(t.clamp(0.0, 1.0));
+    final cx = -90 + travel * (w / 2 + 90);
+    final bob = (t < 0.92) ? (t * 40 % 1 - 0.5).abs() * -4 : 0.0;
+    canvas.save();
+    canvas.translate(cx, roadY + bob);
+
+    // Motion lines
+    if (t > 0.08 && t < 0.9) {
+      final linePaint = Paint()
+        ..color = _cream.withValues(alpha: 0.45)
+        ..strokeWidth = 4
+        ..strokeCap = StrokeCap.round;
+      for (var i = 0; i < 3; i++) {
+        final y = -66.0 + i * 20;
+        final len = 34.0 - i * 7;
+        canvas.drawLine(
+            Offset(-118 - (t * 90 % 22), y),
+            Offset(-118 - (t * 90 % 22) + len, y),
+            linePaint);
+      }
+    }
+
+    final wheelR = 21.0;
+    final rear = Offset(-52, -wheelR);
+    final front = Offset(58, -wheelR);
+    final spin = t * 22;
+
+    void wheel(Offset c) {
+      canvas.drawCircle(c, wheelR, Paint()..color = const Color(0xFF10231A));
+      canvas.drawCircle(
+          c,
+          wheelR - 6,
+          Paint()
+            ..color = _cream
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3);
+      final spoke = Paint()
+        ..color = _gold
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round;
+      for (var i = 0; i < 3; i++) {
+        final a = spin + i * 2.094;
+        canvas.drawLine(
+          c,
+          c + Offset((wheelR - 7) * math.cos(a), (wheelR - 7) * math.sin(a)),
+          spoke,
+        );
+      }
+      canvas.drawCircle(c, 5, Paint()..color = _gold);
+    }
+
+    // Grocery delivery box (behind rider)
+    final boxRect = RRect.fromRectAndRadius(
+        const Rect.fromLTWH(-104, -118, 52, 52), const Radius.circular(9));
+    canvas.drawRRect(boxRect, Paint()..color = _gold);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          const Rect.fromLTWH(-104, -118, 52, 14), const Radius.circular(9)),
+      Paint()..color = _darkGreen,
+    );
+    // Baguette + greens peeking out
+    final baguette = Paint()
+      ..color = const Color(0xFFE3B778)
+      ..strokeWidth = 9
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(const Offset(-96, -116), const Offset(-112, -142),
+        baguette);
+    canvas.drawCircle(const Offset(-70, -122), 10,
+        Paint()..color = const Color(0xFF4CAF50));
+    canvas.drawCircle(const Offset(-58, -116), 8,
+        Paint()..color = const Color(0xFF81C784));
+
+    // Scooter body
+    final body = Paint()..color = _green;
+    final bodyPath = Path()
+      ..moveTo(-72, -34)
+      ..quadraticBezierTo(-78, -66, -48, -70) // rear cowl
+      ..lineTo(-16, -66)
+      ..quadraticBezierTo(6, -64, 16, -44) // floorboard dip
+      ..lineTo(38, -44)
+      ..quadraticBezierTo(52, -78, 66, -92) // front shield
+      ..quadraticBezierTo(80, -88, 76, -62)
+      ..quadraticBezierTo(72, -40, 58, -34)
+      ..close();
+    canvas.drawPath(bodyPath, body);
+    // Gold trim stripe
+    final trim = Paint()
+      ..color = _gold
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    canvas.drawPath(
+      Path()
+        ..moveTo(-66, -48)
+        ..quadraticBezierTo(-20, -56, 20, -50),
+      trim,
+    );
+    // Seat
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          const Rect.fromLTWH(-50, -80, 52, 13), const Radius.circular(7)),
+      Paint()..color = _darkGreen,
+    );
+    // Steering column + handlebar + mirror + headlight
+    final column = Paint()
+      ..color = _darkGreen
+      ..strokeWidth = 7
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(const Offset(62, -88), const Offset(50, -116), column);
+    canvas.drawLine(const Offset(38, -118), const Offset(58, -114), column);
+    canvas.drawLine(const Offset(52, -116), const Offset(64, -132),
+        Paint()
+          ..color = _cream
+          ..strokeWidth = 3);
+    canvas.drawCircle(const Offset(67, -135), 7,
+        Paint()..color = _cream);
+    canvas.drawCircle(const Offset(74, -84), 8,
+        Paint()..color = const Color(0xFFFFE9A8));
+    canvas.drawCircle(const Offset(74, -84), 15,
+        Paint()..color = const Color(0xFFFFE9A8).withValues(alpha: 0.25));
+
+    wheel(rear);
+    wheel(front);
+
+    // Rider: leg, torso, arm, helmet head
+    final leg = Paint()
+      ..color = _darkGreen
+      ..strokeWidth = 13
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(const Offset(-24, -78), const Offset(2, -58), leg);
+    canvas.drawLine(const Offset(2, -58), const Offset(14, -40), leg);
+    // Shoe
+    canvas.drawLine(const Offset(14, -40), const Offset(28, -40),
+        Paint()
+          ..color = _cream
+          ..strokeWidth = 8
+          ..strokeCap = StrokeCap.round);
+    final torso = Paint()
+      ..color = _gold
+      ..strokeWidth = 24
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(const Offset(-26, -82), const Offset(-6, -122), torso);
+    final arm = Paint()
+      ..color = _skin
+      ..strokeWidth = 10
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(const Offset(-8, -118), const Offset(24, -108), arm);
+    canvas.drawLine(const Offset(24, -108), const Offset(46, -115), arm);
+    // Head + helmet
+    canvas.drawCircle(const Offset(2, -140), 16, Paint()..color = _skin);
+    final helmet = Path()
+      ..moveTo(-15, -140)
+      ..arcToPoint(const Offset(19, -140),
+          radius: const Radius.circular(17), clockwise: true)
+      ..close();
+    canvas.drawPath(helmet, Paint()..color = _green);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          const Rect.fromLTWH(-16, -143, 38, 6), const Radius.circular(3)),
+      Paint()..color = _gold,
+    );
+    // Smile eye
+    canvas.drawCircle(const Offset(10, -138), 2.2,
+        Paint()..color = _darkGreen);
+
+    canvas.restore();
+  }
+
+
+  @override
+  bool shouldRepaint(_ScooterPainter old) => old.t != t;
 }
