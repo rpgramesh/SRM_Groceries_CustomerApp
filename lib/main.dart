@@ -4616,7 +4616,7 @@ class _SplashGateState extends State<SplashGate>
                                                       transform: Matrix4.identity()
                                                         ..setEntry(3, 2, 0.0012)
                                                         ..rotateY(-0.10)
-                                                        ..skewY(-0.035),
+                                                        ..setEntry(1, 0, -0.035),
                                                       alignment: Alignment.center,
                                                       child: Container(
                                                         padding:
