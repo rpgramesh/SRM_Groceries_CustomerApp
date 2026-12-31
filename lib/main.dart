@@ -4563,10 +4563,104 @@ class _SplashGateState extends State<SplashGate>
                           const SizedBox(height: 10),
                           AnimatedBuilder(
                             animation: _controller,
-                            builder: (context, _) => CustomPaint(
-                              size: const Size(double.infinity, 210),
-                              painter: _ScooterPainter(_controller.value),
-                            ),
+                            builder: (context, _) {
+                              final t = _controller.value;
+                              return LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final w = constraints.maxWidth;
+                                  final scale = (w / 400).clamp(0.62, 1.0);
+                                  final vehicleW = 340 * scale;
+                                  final travel =
+                                      Curves.easeOutCubic.transform(t);
+                                  final left = -370 * scale +
+                                      travel *
+                                          ((w - vehicleW) / 2 + 370 * scale);
+                                  final bob = t < 0.92
+                                      ? (t * 36 % 1 - 0.5).abs() * -3
+                                      : 0.0;
+                                  return SizedBox(
+                                    height: 228,
+                                    child: Stack(
+                                      clipBehavior: Clip.none,
+                                      children: [
+                                        Positioned.fill(
+                                          child: CustomPaint(
+                                            painter: _VehicleBackdropPainter(t),
+                                          ),
+                                        ),
+                                        Positioned(
+                                          left: left,
+                                          bottom: 8 + bob,
+                                          child: Transform.scale(
+                                            scale: scale,
+                                            alignment: Alignment.bottomLeft,
+                                            child: SizedBox(
+                                              width: 340,
+                                              height: 210,
+                                              child: Stack(
+                                                children: [
+                                                  Positioned.fill(
+                                                    child: CustomPaint(
+                                                      painter:
+                                                          _Vehicle3DPainter(t),
+                                                    ),
+                                                  ),
+                                                  // Exact company logo on
+                                                  // the vehicle cargo side.
+                                                  Positioned(
+                                                    left: 42,
+                                                    top: 58,
+                                                    width: 126,
+                                                    height: 62,
+                                                    child: Transform(
+                                                      transform: Matrix4.identity()
+                                                        ..setEntry(3, 2, 0.0012)
+                                                        ..rotateY(-0.10)
+                                                        ..skewY(-0.035),
+                                                      alignment: Alignment.center,
+                                                      child: Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                                horizontal: 7,
+                                                                vertical: 5),
+                                                        decoration: BoxDecoration(
+                                                          color: const Color(
+                                                              0xFFFFFBF2),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(10),
+                                                          border: Border.all(
+                                                              color: const Color(
+                                                                  0xFFC9A227),
+                                                              width: 1.4),
+                                                          boxShadow: const [
+                                                            BoxShadow(
+                                                                color: Color(
+                                                                    0x33000000),
+                                                                blurRadius: 7,
+                                                                offset:
+                                                                    Offset(3, 4)),
+                                                          ],
+                                                        ),
+                                                        child: Image.asset(
+                                                          'assets/images/kisaan_logo.png',
+                                                          fit: BoxFit.contain,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              );
+                            },
                           ),
                           const Text(
                             'Fresh groceries, on the way',
@@ -4636,228 +4730,235 @@ class _SplashGateState extends State<SplashGate>
   }
 }
 
-class _ScooterPainter extends CustomPainter {
-  _ScooterPainter(this.t);
-  final double t; // 0..1
-
-  static const _green = Color(0xFF2E7D52);
-  static const _darkGreen = Color(0xFF173D2A);
+class _VehicleBackdropPainter extends CustomPainter {
+  _VehicleBackdropPainter(this.t);
+  final double t;
   static const _gold = Color(0xFFC9A227);
   static const _cream = Color(0xFFFFFBF2);
-  static const _skin = Color(0xFFB07A4F);
 
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
-    final roadY = size.height - 34;
-    // Sun / glow
-    canvas.drawCircle(
-      Offset(w * 0.82, 42),
-      26,
-      Paint()..color = _gold.withValues(alpha: 0.9),
-    );
-    canvas.drawCircle(
-      Offset(w * 0.82, 42),
-      40,
-      Paint()..color = _gold.withValues(alpha: 0.18),
-    );
-    // Distant shop awnings
-    final awning = Paint()..color = _cream.withValues(alpha: 0.14);
+    final roadY = size.height - 24;
+    canvas.drawCircle(Offset(w * 0.84, 38), 42,
+        Paint()..color = _gold.withValues(alpha: 0.16));
+    canvas.drawCircle(Offset(w * 0.84, 38), 25,
+        Paint()..color = _gold.withValues(alpha: 0.9));
+    final shop = Paint()..color = _cream.withValues(alpha: 0.13);
     for (var i = 0; i < 4; i++) {
-      final x = 14.0 + i * (w - 28) / 4;
+      final x = 10.0 + i * (w - 20) / 4;
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-            Rect.fromLTWH(x, roadY - 74, (w - 60) / 4, 74),
-            const Radius.circular(8)),
-        awning,
+            Rect.fromLTWH(x, roadY - 82, (w - 56) / 4, 82),
+            const Radius.circular(9)),
+        shop,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTWH(x - 3, roadY - 90, (w - 56) / 4 + 6, 14),
+            const Radius.circular(7)),
+        Paint()..color = _gold.withValues(alpha: 0.35),
       );
     }
-    // Road
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-          Rect.fromLTWH(0, roadY, w, 10), const Radius.circular(5)),
-      Paint()..color = _cream.withValues(alpha: 0.22),
-    );
-    final dashPaint = Paint()
+    // Perspective road.
+    final road = Path()
+      ..moveTo(0, roadY)
+      ..lineTo(w, roadY - 8)
+      ..lineTo(w, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(road, Paint()..color = _cream.withValues(alpha: 0.16));
+    final dash = Paint()
       ..color = _gold
       ..strokeWidth = 4
       ..strokeCap = StrokeCap.round;
-    final dashOffset = (t * 260) % 56;
-    for (var x = -56.0 + dashOffset; x < w; x += 56) {
-      canvas.drawLine(Offset(x, roadY + 5), Offset(x + 28, roadY + 5),
-          dashPaint);
+    final offset = (t * 300) % 58;
+    for (var x = -58.0 + offset; x < w; x += 58) {
+      canvas.drawLine(
+          Offset(x, roadY + 10), Offset(x + 30, roadY + 9), dash);
     }
+  }
 
-    // Scooter travels in from the left and settles centre.
-    final travel = Curves.easeOutCubic.transform(t.clamp(0.0, 1.0));
-    final cx = -90 + travel * (w / 2 + 90);
-    final bob = (t < 0.92) ? (t * 40 % 1 - 0.5).abs() * -4 : 0.0;
-    canvas.save();
-    canvas.translate(cx, roadY + bob);
+  @override
+  bool shouldRepaint(_VehicleBackdropPainter old) => old.t != t;
+}
 
-    // Motion lines
-    if (t > 0.08 && t < 0.9) {
-      final linePaint = Paint()
-        ..color = _cream.withValues(alpha: 0.45)
+class _Vehicle3DPainter extends CustomPainter {
+  _Vehicle3DPainter(this.t);
+  final double t;
+  static const _green = Color(0xFF2E7D52);
+  static const _midGreen = Color(0xFF1E5B3B);
+  static const _darkGreen = Color(0xFF123524);
+  static const _gold = Color(0xFFC9A227);
+  static const _cream = Color(0xFFFFFBF2);
+  static const _glass = Color(0xFFBFE3E8);
+
+  Path _poly(List<Offset> pts) {
+    final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+    for (final p in pts.skip(1)) {
+      path.lineTo(p.dx, p.dy);
+    }
+    return path..close();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Soft ground shadow gives the vehicle lift/depth.
+    canvas.drawOval(
+      const Rect.fromLTWH(18, 178, 304, 24),
+      Paint()
+        ..color = const Color(0x66000000)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+    );
+
+    // Motion lines while travelling.
+    if (t > 0.06 && t < 0.9) {
+      final line = Paint()
+        ..color = _cream.withValues(alpha: 0.5)
         ..strokeWidth = 4
         ..strokeCap = StrokeCap.round;
       for (var i = 0; i < 3; i++) {
-        final y = -66.0 + i * 20;
-        final len = 34.0 - i * 7;
-        canvas.drawLine(
-            Offset(-118 - (t * 90 % 22), y),
-            Offset(-118 - (t * 90 % 22) + len, y),
-            linePaint);
+        final y = 72.0 + i * 28;
+        final shift = t * 120 % 24;
+        canvas.drawLine(Offset(-34 - shift, y), Offset(2 - shift, y), line);
       }
     }
 
-    final wheelR = 21.0;
-    final rear = Offset(-52, -wheelR);
-    final front = Offset(58, -wheelR);
-    final spin = t * 22;
+    // Cargo box: top face (lighter), rear depth face, then side face.
+    final cargoTop = _poly(const [
+      Offset(28, 48), Offset(58, 26), Offset(218, 26), Offset(190, 48),
+    ]);
+    canvas.drawPath(cargoTop, Paint()..color = const Color(0xFF57A773));
+    final cargoRear = _poly(const [
+      Offset(28, 48), Offset(58, 26), Offset(58, 126), Offset(28, 148),
+    ]);
+    canvas.drawPath(cargoRear, Paint()..color = _darkGreen);
+    final cargoSide = RRect.fromRectAndCorners(
+      const Rect.fromLTWH(28, 48, 162, 100),
+      topRight: const Radius.circular(8),
+      bottomRight: const Radius.circular(6),
+    );
+    final sidePaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFF3E9163), _midGreen],
+      ).createShader(const Rect.fromLTWH(28, 48, 162, 100));
+    canvas.drawRRect(cargoSide, sidePaint);
+    // Gold edge highlights for a bevelled 3D look.
+    final edge = Paint()
+      ..color = _gold
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(const Offset(28, 48), const Offset(190, 48), edge);
+    canvas.drawLine(const Offset(28, 148), const Offset(190, 148), edge);
+    canvas.drawLine(const Offset(190, 48), const Offset(218, 26), edge);
+    // Small grocery crate on roof.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          const Rect.fromLTWH(76, 8, 58, 24), const Radius.circular(6)),
+      Paint()..color = _gold,
+    );
+    canvas.drawCircle(const Offset(92, 10), 11,
+        Paint()..color = const Color(0xFF66BB6A));
+    canvas.drawCircle(const Offset(114, 8), 10,
+        Paint()..color = const Color(0xFFFF7043));
+    canvas.drawCircle(const Offset(128, 12), 9,
+        Paint()..color = const Color(0xFF81C784));
 
+    // Cab: side, sloped front and roof depth.
+    final cabRoof = _poly(const [
+      Offset(190, 76), Offset(214, 54), Offset(258, 54), Offset(240, 76),
+    ]);
+    canvas.drawPath(cabRoof, Paint()..color = const Color(0xFF57A773));
+    final cabSide = _poly(const [
+      Offset(190, 76), Offset(240, 76), Offset(282, 112),
+      Offset(306, 122), Offset(306, 148), Offset(190, 148),
+    ]);
+    final cabPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [_green, _darkGreen],
+      ).createShader(const Rect.fromLTWH(190, 76, 116, 72));
+    canvas.drawPath(cabSide, cabPaint);
+    // Front face depth.
+    final cabFront = _poly(const [
+      Offset(282, 112), Offset(306, 122), Offset(306, 148), Offset(282, 140),
+    ]);
+    canvas.drawPath(cabFront, Paint()..color = _darkGreen);
+    // Windshield with diagonal glass shine.
+    final windshield = _poly(const [
+      Offset(202, 84), Offset(236, 84), Offset(266, 110), Offset(202, 110),
+    ]);
+    canvas.drawPath(windshield, Paint()..color = _glass);
+    canvas.drawLine(
+      const Offset(216, 108),
+      const Offset(240, 86),
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.75)
+        ..strokeWidth = 6
+        ..strokeCap = StrokeCap.round,
+    );
+    // Door outline, handle, grille and headlight.
+    final door = Paint()
+      ..color = _cream.withValues(alpha: 0.55)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          const Rect.fromLTWH(198, 82, 62, 60), const Radius.circular(7)),
+      door,
+    );
+    canvas.drawLine(const Offset(238, 120), const Offset(252, 120),
+        Paint()
+          ..color = _gold
+          ..strokeWidth = 4
+          ..strokeCap = StrokeCap.round);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          const Rect.fromLTWH(284, 126, 18, 14), const Radius.circular(4)),
+      Paint()..color = const Color(0xFFFFE9A8),
+    );
+    canvas.drawCircle(const Offset(300, 133), 18,
+        Paint()..color = const Color(0xFFFFE9A8).withValues(alpha: 0.22));
+
+    // Wheel arches.
+    for (final x in [76.0, 248.0]) {
+      canvas.drawCircle(Offset(x, 150), 31, Paint()..color = _darkGreen);
+    }
     void wheel(Offset c) {
-      canvas.drawCircle(c, wheelR, Paint()..color = const Color(0xFF10231A));
-      canvas.drawCircle(
-          c,
-          wheelR - 6,
-          Paint()
-            ..color = _cream
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 3);
+      canvas.drawOval(
+        Rect.fromCenter(center: c, width: 52, height: 56),
+        Paint()..color = const Color(0xFF0B1D14),
+      );
+      canvas.drawOval(
+        Rect.fromCenter(center: c, width: 38, height: 42),
+        Paint()
+          ..color = _cream
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3,
+      );
       final spoke = Paint()
         ..color = _gold
-        ..strokeWidth = 3
+        ..strokeWidth = 4
         ..strokeCap = StrokeCap.round;
+      final spin = t * 24;
       for (var i = 0; i < 3; i++) {
         final a = spin + i * 2.094;
         canvas.drawLine(
           c,
-          c + Offset((wheelR - 7) * math.cos(a), (wheelR - 7) * math.sin(a)),
+          c + Offset(16 * math.cos(a), 18 * math.sin(a)),
           spoke,
         );
       }
-      canvas.drawCircle(c, 5, Paint()..color = _gold);
+      canvas.drawCircle(c, 6, Paint()..color = _gold);
     }
 
-    // Grocery delivery box (behind rider)
-    final boxRect = RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-104, -118, 52, 52), const Radius.circular(9));
-    canvas.drawRRect(boxRect, Paint()..color = _gold);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-          const Rect.fromLTWH(-104, -118, 52, 14), const Radius.circular(9)),
-      Paint()..color = _darkGreen,
-    );
-    // Baguette + greens peeking out
-    final baguette = Paint()
-      ..color = const Color(0xFFE3B778)
-      ..strokeWidth = 9
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(const Offset(-96, -116), const Offset(-112, -142),
-        baguette);
-    canvas.drawCircle(const Offset(-70, -122), 10,
-        Paint()..color = const Color(0xFF4CAF50));
-    canvas.drawCircle(const Offset(-58, -116), 8,
-        Paint()..color = const Color(0xFF81C784));
-
-    // Scooter body
-    final body = Paint()..color = _green;
-    final bodyPath = Path()
-      ..moveTo(-72, -34)
-      ..quadraticBezierTo(-78, -66, -48, -70) // rear cowl
-      ..lineTo(-16, -66)
-      ..quadraticBezierTo(6, -64, 16, -44) // floorboard dip
-      ..lineTo(38, -44)
-      ..quadraticBezierTo(52, -78, 66, -92) // front shield
-      ..quadraticBezierTo(80, -88, 76, -62)
-      ..quadraticBezierTo(72, -40, 58, -34)
-      ..close();
-    canvas.drawPath(bodyPath, body);
-    // Gold trim stripe
-    final trim = Paint()
-      ..color = _gold
-      ..strokeWidth = 5
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke;
-    canvas.drawPath(
-      Path()
-        ..moveTo(-66, -48)
-        ..quadraticBezierTo(-20, -56, 20, -50),
-      trim,
-    );
-    // Seat
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-          const Rect.fromLTWH(-50, -80, 52, 13), const Radius.circular(7)),
-      Paint()..color = _darkGreen,
-    );
-    // Steering column + handlebar + mirror + headlight
-    final column = Paint()
-      ..color = _darkGreen
-      ..strokeWidth = 7
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(const Offset(62, -88), const Offset(50, -116), column);
-    canvas.drawLine(const Offset(38, -118), const Offset(58, -114), column);
-    canvas.drawLine(const Offset(52, -116), const Offset(64, -132),
-        Paint()
-          ..color = _cream
-          ..strokeWidth = 3);
-    canvas.drawCircle(const Offset(67, -135), 7,
-        Paint()..color = _cream);
-    canvas.drawCircle(const Offset(74, -84), 8,
-        Paint()..color = const Color(0xFFFFE9A8));
-    canvas.drawCircle(const Offset(74, -84), 15,
-        Paint()..color = const Color(0xFFFFE9A8).withValues(alpha: 0.25));
-
-    wheel(rear);
-    wheel(front);
-
-    // Rider: leg, torso, arm, helmet head
-    final leg = Paint()
-      ..color = _darkGreen
-      ..strokeWidth = 13
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(const Offset(-24, -78), const Offset(2, -58), leg);
-    canvas.drawLine(const Offset(2, -58), const Offset(14, -40), leg);
-    // Shoe
-    canvas.drawLine(const Offset(14, -40), const Offset(28, -40),
-        Paint()
-          ..color = _cream
-          ..strokeWidth = 8
-          ..strokeCap = StrokeCap.round);
-    final torso = Paint()
-      ..color = _gold
-      ..strokeWidth = 24
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(const Offset(-26, -82), const Offset(-6, -122), torso);
-    final arm = Paint()
-      ..color = _skin
-      ..strokeWidth = 10
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(const Offset(-8, -118), const Offset(24, -108), arm);
-    canvas.drawLine(const Offset(24, -108), const Offset(46, -115), arm);
-    // Head + helmet
-    canvas.drawCircle(const Offset(2, -140), 16, Paint()..color = _skin);
-    final helmet = Path()
-      ..moveTo(-15, -140)
-      ..arcToPoint(const Offset(19, -140),
-          radius: const Radius.circular(17), clockwise: true)
-      ..close();
-    canvas.drawPath(helmet, Paint()..color = _green);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-          const Rect.fromLTWH(-16, -143, 38, 6), const Radius.circular(3)),
-      Paint()..color = _gold,
-    );
-    // Smile eye
-    canvas.drawCircle(const Offset(10, -138), 2.2,
-        Paint()..color = _darkGreen);
-
-    canvas.restore();
+    wheel(const Offset(76, 154));
+    wheel(const Offset(248, 154));
   }
 
-
   @override
-  bool shouldRepaint(_ScooterPainter old) => old.t != t;
+  bool shouldRepaint(_Vehicle3DPainter old) => old.t != t;
 }
